@@ -1,4 +1,6 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { ScoreCard } from '../components/ScoreTable';
+import { applyAuto, dipAuto, interpretDip, setManual, sumScores } from '../lib/scoring';
 
 // --- 1. CONFIGURATION & REFERENCE RANGES (UPDATED TO WEISSMAN SCALE) ---
 const QUESTIONS = [
@@ -25,10 +27,10 @@ const formatFullDate = (d) => new Date(d).toLocaleDateString('th-TH', {day: 'num
 
 const analyzeLabValue = (type, value) => {
     const conf = LAB_CONFIG[type];
-    if (!conf || !value || value === "") return { status: 'Unknown', deviation: 0, text: '-', color: 'text-[#a8a099]', bg: 'bg-[#faf9f7]', border: 'border-[#ebe8e2]' };
+    if (!conf || !value || value === "") return { status: 'Unknown', deviation: 0, text: '-', color: 'text-[#736b64]', bg: 'bg-[#faf9f7]', border: 'border-[#ebe8e2]' };
     
     const num = parseFloat(value);
-    if (isNaN(num)) return { status: 'Unknown', deviation: 0, text: '-', color: 'text-[#a8a099]', bg: 'bg-[#faf9f7]', border: 'border-[#ebe8e2]' };
+    if (isNaN(num)) return { status: 'Unknown', deviation: 0, text: '-', color: 'text-[#736b64]', bg: 'bg-[#faf9f7]', border: 'border-[#ebe8e2]' };
 
     const threshold3x = conf.max * 3;
 
@@ -61,193 +63,25 @@ const analyzeLabValue = (type, value) => {
     };
 };
 
-// --- CORE LOGIC (UPDATED TIMELINE AUTO-CALCULATION) ---
-const calculateScores = (drugs, labs, onset, currentScores, isApConfirmed) => {
-    const newScores = { ...currentScores };
+// --- CORE LOGIC (สูตรอยู่ใน lib/scoring.js) ---
+const LAB_ULN = Object.fromEntries(Object.entries(LAB_CONFIG).map(([k, c]) => [k, c.max]));
+const calculateScores = (drugs, labs, onset, currentScores) => {
     const groups = {};
-    drugs.forEach(d => {
-        const k = d.name.trim().toLowerCase();
-        if(!groups[k]) groups[k] = { key: k, periods: [] };
-        groups[k].periods.push(d);
-    });
-
-    Object.values(groups).forEach(g => {
-        g.periods.sort((a,b)=>new Date(a.startDate)-new Date(b.startDate));
-        const start = new Date(g.periods[0].startDate);
-        const on = onset ? new Date(onset) : null;
-        const existing = newScores[g.key] || {};
-        
-        let s2=0, s3=0, s4=0, s5=0;
-
-        // Auto-calculate Q2 (<= 7 days) & Q3 (<= 1 month ~ 30 days)
-        if(on && g.periods[0].startDate) {
-            const diffTime = on.getTime() - start.getTime();
-            const diffDays = diffTime / (1000 * 3600 * 24);
-
-            if (diffDays >= 0 && diffDays <= 7) {
-                s2 = 2;
-            } else if (diffDays > 7) {
-                s2 = 0;
-            }
-
-            if (diffDays >= 0 && diffDays <= 30) {
-                s3 = 1;
-            } else if (diffDays > 30 || diffDays < 0) {
-                s3 = -1;
-            }
-        }
-        
-        const drugPeriodLabs = labs.filter(l => {
-            const lDate = new Date(l.date).getTime();
-            const pStart = new Date(g.periods[0].startDate).getTime();
-            const pEnd = g.periods[g.periods.length-1].stopDate ? new Date(g.periods[g.periods.length-1].stopDate).getTime() : new Date().getTime();
-            return lDate >= pStart && lDate <= pEnd;
-        });
-
-        const maxDeviations = {};
-        drugPeriodLabs.forEach(l => {
-            const num = parseFloat(l.value);
-            if (!isNaN(num)) {
-                if (!maxDeviations[l.type] || num > maxDeviations[l.type]) {
-                    maxDeviations[l.type] = num;
-                }
-            }
-        });
-
-        // Auto-calculate Q4 (Resolution after stopping)
-        const stoppedPeriods = g.periods.filter(p => p.stopDate);
-        if (stoppedPeriods.length > 0) {
-            const lastStopDate = new Date(stoppedPeriods[stoppedPeriods.length-1].stopDate).getTime();
-            const afterLabs = labs.filter(l => new Date(l.date).getTime() > lastStopDate);
-            
-            let improved = false;
-            let worsenedOrUnchanged = false;
-
-            Object.keys(maxDeviations).forEach(type => {
-                const maxVal = maxDeviations[type];
-                const followUpLabs = afterLabs.filter(l => l.type === type);
-                
-                if (followUpLabs.length > 0) {
-                    const improvedLab = followUpLabs.find(l => {
-                        const num = parseFloat(l.value);
-                        if (isNaN(num)) return false;
-                        const conf = LAB_CONFIG[type];
-                        return (num <= conf.max) || (num < maxVal * 0.5); 
-                    });
-                    if (improvedLab) improved = true;
-                    else worsenedOrUnchanged = true;
-                }
-            });
-            
-            if (improved) s4 = 1;
-            else if (worsenedOrUnchanged) s4 = -1;
-        }
-
-        // Auto-calculate Q5 (Rechallenge)
-        if (g.periods.length > 1) {
-            let recurred = false;
-            let hasLabCheck = false;
-            for (let i = 1; i < g.periods.length; i++) {
-                const period = g.periods[i];
-                const pStart = new Date(period.startDate).getTime();
-                const pEnd = period.stopDate ? new Date(period.stopDate).getTime() : new Date().getTime();
-                
-                const reLabs = labs.filter(l => {
-                    const t = new Date(l.date).getTime();
-                    return t >= pStart && t <= pEnd;
-                });
-
-                if (reLabs.length > 0) hasLabCheck = true;
-
-                reLabs.forEach(l => {
-                    const ans = analyzeLabValue(l.type, l.value);
-                    if (ans.status === 'High' || ans.status === 'Diagnostic') recurred = true;
-                });
-            }
-            
-            if (recurred) s5 = 2;
-            else if (hasLabCheck) s5 = -1;
-        }
-
-        newScores[g.key] = { 
-            ...existing, 
-            2: s2, 3: s3, 4: s4, 5: s5
-        };
-    });
-    return newScores;
+    drugs.forEach(d => { const k = d.name.trim().toLowerCase(); (groups[k] = groups[k] || []).push(d); });
+    const out = { ...currentScores };
+    Object.entries(groups).forEach(([k, periods]) => { out[k] = applyAuto(out[k], dipAuto(periods, labs, onset, LAB_ULN)); });
+    return out;
 };
 
-// --- UI COMPONENTS ---
-const WeissmanScoreRow = ({ q, value, onChange }) => {
-    const n = parseInt(value) || 0;
-    const sc = n > 0
-        ? { text: '#1a6b62', bg: '#e6f4f1', border: '#b2ddd7' }
-        : n < 0
-        ? { text: '#8c3322', bg: '#fdf0ee', border: '#f5b8b8' }
-        : { text: '#a8a099', bg: '#f4f2ee', border: '#ebe8e2' };
-
-    return (
-        <tr className={`border-b border-[#f4f2ee] last:border-0 print:border-[#d6d0c8] ${q.required ? 'bg-[#fef9f5] print:bg-transparent' : ''}`}>
-            <td className="py-3 pl-4 align-middle text-left print:py-1">
-                <div className="font-medium text-[#2d2926] text-sm leading-snug print:text-[11px] print:leading-tight">{q.text}</div>
-                <div className="flex gap-2 mt-1">
-                    {q.auto && <span className="text-[9px] font-semibold text-[#1a6b62] bg-[#e6f4f1] border border-[#b2ddd7] px-1.5 py-0.5 rounded uppercase tracking-wide print:hidden">Auto</span>}
-                    {q.required && <span className="text-[9px] font-semibold text-[#c4620a] bg-[#fff0e4] border border-[#f5cfa8] px-1.5 py-0.5 rounded uppercase tracking-wide print:hidden">Required</span>}
-                </div>
-            </td>
-            <td className="py-3 px-3 align-middle w-[38%] print:hidden">
-                <select
-                    className="w-full text-sm text-[#2d2926] bg-white border border-[#d6d0c8] rounded-[6px] px-2 py-1.5 focus:outline-none focus:border-[#2a9d8f] cursor-pointer"
-                    value={value !== undefined ? value : 0} onChange={onChange}
-                >
-                    <option value={0}>Unknown — 0</option>
-                    <option value={q.scores[0]}>Yes — {q.scores[0] > 0 ? `+${q.scores[0]}` : q.scores[0]}</option>
-                    <option value={q.scores[1]}>No — {q.scores[1] > 0 ? `+${q.scores[1]}` : q.scores[1]}</option>
-                </select>
-            </td>
-            <td className="py-3 pr-4 w-[10%] align-middle text-center print:hidden">
-                <span className="inline-flex items-center justify-center min-w-[32px] px-1.5 py-1 rounded-[5px] text-xs font-bold border"
-                    style={{ color: sc.text, background: sc.bg, borderColor: sc.border }}>
-                    {n > 0 ? `+${n}` : n}
-                </span>
-            </td>
-            <td className="hidden print:table-cell py-2 pr-4 text-right text-xs">{n > 0 ? `+${n}` : n}</td>
-        </tr>
-    );
+const DIP_LEVEL = {
+    'Highly Probable': { color: 'bg-rose-900', border: 'border-rose-900' },
+    Probable: { color: 'bg-rose-700', border: 'border-rose-700' },
+    Possible: { color: 'bg-yellow-700', border: 'border-yellow-700' },
+    Doubtful: { color: 'bg-[#6b6360]', border: 'border-[#6b6360]' },
 };
-
-// UPDATED TO WEISSMAN INTERPRETATION
-const WeissmanScoreCard = ({ group, scoreMap, total, onScoreChange }) => {
-    let interp = 'Doubtful'; let color = 'bg-[#6b6360]'; let border = 'border-[#6b6360]';
-
-    if (total > 9) { interp = 'Highly Probable'; color = 'bg-rose-900'; border = 'border-rose-900'; } 
-    else if (total >= 6) { interp = 'Probable'; color = 'bg-rose-600'; border = 'border-rose-600'; }
-    else if (total >= 3) { interp = 'Possible'; color = 'bg-rose-400'; border = 'border-rose-400'; }
-    else { interp = 'Doubtful'; color = 'bg-[#faf9f7]'; border = 'border-[#d6d0c8]'; }
-
-    return (
-        <div className={`print-section border-2 ${border} rounded-[10px] overflow-hidden bg-white mb-4 break-inside-avoid print:mb-3`}>
-            <div className={`${color} text-white px-4 py-2 flex justify-between items-center print:text-black print:border-b-2 print:border-black print:py-1`} style={{WebkitPrintColorAdjust: 'exact'}}>
-                <div>
-                    <h3 className="text-base font-bold print:text-sm">{group.name}</h3>
-                    <div className="text-xs opacity-90 mt-1"><span className="bg-white/20 px-2 py-0.5 rounded border border-white/20 print:border-black print:text-black">Start: {group.periods[0]?.startDate || '-'}</span></div>
-                </div>
-                <div className="text-right">
-                    <div className="text-2xl font-bold print:text-xl">{total}</div>
-                    <div className="text-sm font-bold uppercase bg-black/20 px-2 py-1 rounded inline-block mt-1 print:bg-transparent print:border print:border-black">{interp}</div>
-                </div>
-            </div>
-            <div className="bg-white p-1 print:p-0">
-                <table className="w-full table-fixed border-collapse">
-                    <tbody>
-                        {QUESTIONS.map(q => (
-                            <WeissmanScoreRow key={q.id} q={q} value={(scoreMap || {})[q.id] || 0} onChange={(e) => onScoreChange(group.key, q.id, parseInt(e.target.value))}/>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    );
+const WeissmanScoreCard = ({ total, ...rest }) => {
+    const text = interpretDip(total);
+    return <ScoreCard questions={QUESTIONS} total={total} level={{ text, ...DIP_LEVEL[text] }} {...rest} />;
 };
 
 // --- MAIN COMPONENT ---
@@ -255,7 +89,7 @@ const PancreatitisAssessment = (props) => {
     const [drugs, setDrugs] = useState([]);
     const [labs, setLabs] = useState([]); 
     const [onset, setOnset] = useState('');
-    const [apCriteria, setApCriteria] = useState({ pain: false, lab: false, imaging: false }); 
+    const { apCriteria, setApCriteria } = props; // เก็บที่ parent เพื่อให้บันทึกและเปิดกลับได้ 
     const [scores, setScores] = useState({});
     const [note, setNote] = useState('');
     const [hasAutoAnalyzed, setHasAutoAnalyzed] = useState(false);
@@ -267,7 +101,6 @@ const PancreatitisAssessment = (props) => {
     const [isAnalyzed, setIsAnalyzed] = useState(false);
     const [activeTab, setActiveTab] = useState(null);
 
-    const isMounted = useRef(false);
 
     const isApConfirmed = (apCriteria.pain ? 1 : 0) + (apCriteria.lab ? 1 : 0) + (apCriteria.imaging ? 1 : 0) >= 2;
 
@@ -279,19 +112,11 @@ const PancreatitisAssessment = (props) => {
         const initScores = props.naranjoScores || src.naranjoScores || src.scoresMap || {};
         const initNote = props.pharmacistNote || src.pharmacistNote || '';
 
-        if (!isMounted.current) {
-            const initApCriteria = src.apCriteria || { pain: false, lab: false, imaging: false }; 
-            setApCriteria(initApCriteria);
-            isMounted.current = true;
-        }
-
         setDrugs(initDrugs); setLabs(initLabs); setOnset(initOnset); setScores(initScores); setNote(initNote); 
 
-        if (!hasAutoAnalyzed && initDrugs.length > 0) {
-            const currentApCriteria = isMounted.current ? apCriteria : (src.apCriteria || { pain: false, lab: false, imaging: false });
-            const isConfirmed = (currentApCriteria.pain ? 1 : 0) + (currentApCriteria.lab ? 1 : 0) + (currentApCriteria.imaging ? 1 : 0) >= 2;
-            const newScores = calculateScores(initDrugs, initLabs, initOnset, initScores, isConfirmed);
-            setScores(newScores);
+        if (!hasAutoAnalyzed && props.isSavedCase && initDrugs.length > 0) {
+            const newScores = calculateScores(initDrugs, initLabs, initOnset, initScores);
+            setScores(newScores); props.setNaranjoScores?.(newScores);
             setIsAnalyzed(true);
             setHasAutoAnalyzed(true);
             if (!activeTab && initDrugs.length > 0) setActiveTab(initDrugs[0].name.trim().toLowerCase());
@@ -314,7 +139,7 @@ const PancreatitisAssessment = (props) => {
                 const k = obj.name.trim().toLowerCase();
                 if(!groups[k]) groups[k] = { name: obj.name, key: k, total: 0 };
                 const sc = s[k] || {};
-                groups[k].total = Object.values(sc).reduce((a,b)=>a+(parseInt(b)||0),0);
+                groups[k].total = sumScores(sc);
             });
             const ranked = Object.values(groups).sort((a,b)=>b.total-a.total);
             props.onAnalysisComplete({
@@ -325,7 +150,7 @@ const PancreatitisAssessment = (props) => {
     };
 
     const performAnalysis = () => {
-        const newScores = calculateScores(drugs, labs, onset, scores, isApConfirmed);
+        const newScores = calculateScores(drugs, labs, onset, scores);
         syncToParent(undefined, undefined, undefined, newScores, undefined);
         setIsAnalyzed(true);
         if(drugs.length > 0) setActiveTab(drugs[0].name.trim().toLowerCase());
@@ -360,7 +185,7 @@ const PancreatitisAssessment = (props) => {
 
     const removeLab = (id) => { const n=labs.filter(l=>l.id!==id); syncToParent(undefined,n,undefined,undefined,undefined); setIsAnalyzed(false); };
 
-    const changeScore = (k,q,v) => { const n={...scores, [k]:{...(scores[k]||{}), [q]:parseInt(v)}}; syncToParent(undefined,undefined,undefined,n,undefined); };
+    const changeScore = (k,q,v) => { const n={...scores, [k]: setManual(scores[k], q, v)}; syncToParent(undefined,undefined,undefined,n,undefined); };
     const handleNoteChange = (e) => { const val = e.target.value; setNote(val); if(props.setPharmacistNote) props.setPharmacistNote(val); };
 
     const timelineData = useMemo(() => {
@@ -402,7 +227,7 @@ const PancreatitisAssessment = (props) => {
     const uniqueDrugs = useMemo(()=> [...new Set(drugs.map(d=>d.name.trim().toLowerCase()))].map(k=>drugs.find(d=>d.name.trim().toLowerCase()===k)), [drugs]);
 
     return (
-        <div className="space-y-8 animate-fade-in pb-20 font-[Inter,system-ui,sans-serif]">
+        <div className="space-y-8 animate-fade-in pb-20 font-[Inter,Sarabun,system-ui,sans-serif]">
             {/* INPUTS */}
             <div className="bg-white rounded-[10px] border border-[#ebe8e2] shadow-[0_1px_4px_rgba(0,0,0,0.05)] p-6 mb-6 print:border-black print:shadow-none break-inside-avoid">
                 <div className="text-sm font-bold text-[#2d2926] border-b pb-3 mb-4 flex justify-between print:text-black print:border-black">
@@ -431,7 +256,7 @@ const PancreatitisAssessment = (props) => {
                                 Characteristic findings from imaging (CECT or MRI)
                             </label>
                             
-                            <div className={`mt-3 p-2 rounded text-xs font-bold text-center ${isApConfirmed ? 'bg-green-100 text-green-700 border border-green-200' : 'bg-[#f4f2ee] text-[#a8a099] border border-[#ebe8e2]'}`}>
+                            <div className={`mt-3 p-2 rounded text-xs font-bold text-center ${isApConfirmed ? 'bg-green-100 text-green-700 border border-green-200' : 'bg-[#f4f2ee] text-[#736b64] border border-[#ebe8e2]'}`}>
                                 {isApConfirmed ? '✅ Confirmed Acute Pancreatitis (≥ 2 criteria met)' : '❌ Not meeting Acute Pancreatitis criteria yet'}
                             </div>
                         </div>
@@ -443,15 +268,15 @@ const PancreatitisAssessment = (props) => {
                         <div className="bg-[#faf9f7] p-3 rounded-[8px] border border-[#ebe8e2] print:bg-transparent print:border-black">
                             <div className="flex flex-wrap gap-2 mb-2 print:hidden">
                                 <div className="flex-1 min-w-[140px]">
-                                    <label className="text-[10px] font-bold text-[#a8a099] block mb-1 uppercase">Culprit Drug</label>
+                                    <label className="text-[10px] font-bold text-[#736b64] block mb-1 uppercase">Culprit Drug</label>
                                     <input className="flex-1 min-w-[140px] border border-[#d6d0c8] rounded-[6px] px-2 py-1.5 text-sm focus:outline-none focus:border-[#2a9d8f]" placeholder="Drug Name" value={currentDrug.name} onChange={e=>setCurrentDrug({...currentDrug,name:e.target.value})}/>
                                 </div>
                                 <div className="min-w-[120px] flex-1">
-                                    <label className="text-[10px] font-bold text-[#a8a099] block mb-1 uppercase">Start Date</label>
+                                    <label className="text-[10px] font-bold text-[#736b64] block mb-1 uppercase">Start Date</label>
                                     <input type="date" className="border rounded w-full px-1 py-1 text-sm" value={currentDrug.startDate} onChange={e=>setCurrentDrug({...currentDrug,startDate:e.target.value})}/>
                                 </div>
                                 <div className="min-w-[120px] flex-1">
-                                    <label className="text-[10px] font-bold text-[#a8a099] block mb-1 uppercase">Stop Date</label>
+                                    <label className="text-[10px] font-bold text-[#736b64] block mb-1 uppercase">Stop Date</label>
                                     <input type="date" className="border rounded w-full px-1 py-1 text-sm" value={currentDrug.stopDate} onChange={e=>setCurrentDrug({...currentDrug,stopDate:e.target.value})}/>
                                 </div>
                                     <button onClick={addDrug} className="bg-white text-[#2a9d8f] border border-[#b2ddd7] rounded-[6px] font-[500] px-3 h-8 flex items-center justify-center self-end">+</button>
@@ -460,7 +285,7 @@ const PancreatitisAssessment = (props) => {
                                 {drugs.map(d=>(
                                     <div key={d.id} className="flex justify-between items-center bg-white border px-2 py-1 rounded text-xs print:border-black print:bg-transparent">
                                         <span className="font-bold w-1/3 truncate">{d.name}</span>
-                                        <span className="text-[#a8a099] print:text-black">{formatDate(d.startDate)} - {d.stopDate?formatDate(d.stopDate):'Ongoing'}</span>
+                                        <span className="text-[#736b64] print:text-black">{formatDate(d.startDate)} - {d.stopDate?formatDate(d.stopDate):'Ongoing'}</span>
                                         <button onClick={()=>removeDrug(d.id)} className="text-[#e07060] font-bold px-2 print:hidden">×</button>
                                     </div>
                                 ))}
@@ -489,7 +314,7 @@ const PancreatitisAssessment = (props) => {
                                         <div key={key} className={`flex flex-col p-2 rounded border ${val ? `${analysis.border} ${analysis.bg}` : 'border-[#ebe8e2] bg-white'}`}>
                                             <div className="flex justify-between items-center mb-1">
                                                 <label className="text-[10px] font-bold text-[#6b6360]">{key}</label>
-                                                <span className="text-[9px] text-[#a8a099]">({conf.min}-{conf.max})</span>
+                                                <span className="text-[9px] text-[#736b64]">({conf.min}-{conf.max})</span>
                                             </div>
                                             <div className="flex items-center gap-2">
                                                 <input 
@@ -499,7 +324,7 @@ const PancreatitisAssessment = (props) => {
                                                     value={val}
                                                     onChange={e => setBatchValues({...batchValues, [key]: e.target.value})}
                                                 />
-                                                <span className="text-[10px] text-[#a8a099] w-10">{conf.unit}</span>
+                                                <span className="text-[10px] text-[#736b64] w-10">{conf.unit}</span>
                                             </div>
                                         </div>
                                     )
@@ -514,7 +339,7 @@ const PancreatitisAssessment = (props) => {
                         {/* Lab History Table */}
                         <div className="max-h-60 overflow-y-auto print:max-h-none bg-white rounded border border-[#ebe8e2]">
                             <table className="w-full text-xs text-left">
-                                <thead className="bg-[#faf9f7] text-[#a8a099] font-bold sticky top-0">
+                                <thead className="bg-[#faf9f7] text-[#736b64] font-bold sticky top-0">
                                     <tr>
                                         <th className="p-2 border-b">Date</th>
                                         <th className="p-2 border-b">Values Recorded</th>
@@ -566,7 +391,7 @@ const PancreatitisAssessment = (props) => {
             {isAnalyzed && timelineData && (
                 <div className="animate-fade-in space-y-8">
                     <div className="bg-white rounded-[10px] border border-[#ebe8e2] shadow-[0_1px_4px_rgba(0,0,0,0.05)] p-6 overflow-hidden break-inside-avoid page-break-inside-avoid print:border-black print:shadow-none relative flex flex-col">
-                        <div className="text-xs font-bold text-[#a8a099] uppercase mb-4 tracking-wider flex items-center gap-2 print:text-black"><span className="w-2 h-4 bg-rose-500 rounded-sm print:bg-black"></span> Timeline Visualization</div>
+                        <div className="text-xs font-bold text-[#736b64] uppercase mb-4 tracking-wider flex items-center gap-2 print:text-black"><span className="w-2 h-4 bg-rose-500 rounded-sm print:bg-black"></span> Timeline Visualization</div>
                         <div className="relative w-full pb-8 mt-8">
                             {/* Grid Lines */}
                             <div className="absolute inset-0 pl-[150px] pointer-events-none">
@@ -575,7 +400,7 @@ const PancreatitisAssessment = (props) => {
                                         const pct = (i / (timelineData.totalPoints > 1 ? timelineData.totalPoints - 1 : 1)) * 100;
                                         return (
                                             <div key={i} className="absolute top-0 bottom-0 border-l border-[#f4f2ee] print:border-[#d6d0c8]" style={{left:`${pct}%`}}>
-                                                <div className="absolute -bottom-6 -translate-x-1/2 text-[9px] text-[#a8a099] print:text-black whitespace-nowrap">{formatFullDate(new Date(t))}</div>
+                                                <div className="absolute -bottom-6 -translate-x-1/2 text-[9px] text-[#736b64] print:text-black whitespace-nowrap">{formatFullDate(new Date(t))}</div>
                                             </div>
                                         )
                                     })}
@@ -585,7 +410,7 @@ const PancreatitisAssessment = (props) => {
                             {/* (1) DRUG SECTION */}
                             <div className="relative z-10 border-b border-[#f4f2ee] pb-4 mb-4">
                                 <div className="flex h-6 items-end pb-1">
-                                    <div className="w-[150px] shrink-0 font-bold text-xs text-right pr-4 text-[#a8a099] print:text-black">DRUG</div>
+                                    <div className="w-[150px] shrink-0 font-bold text-xs text-right pr-4 text-[#736b64] print:text-black">DRUG</div>
                                     <div className="flex-1"></div>
                                 </div>
                                 
@@ -624,7 +449,7 @@ const PancreatitisAssessment = (props) => {
                             {/* (2) LAB VALUES SECTION */}
                             <div className="relative z-10">
                                 <div className="flex h-6 items-end pb-1">
-                                    <div className="w-[150px] shrink-0 pr-4 text-right text-[10px] text-[#a8a099] print:text-black font-bold">LAB VALUES</div>
+                                    <div className="w-[150px] shrink-0 pr-4 text-right text-[10px] text-[#736b64] print:text-black font-bold">LAB VALUES</div>
                                     <div className="flex-1"></div>
                                 </div>
                                 <div className="flex items-center mt-12 h-16">
@@ -660,20 +485,20 @@ const PancreatitisAssessment = (props) => {
                     {/* SCORES */}
                     <div className="print:break-before-auto">
                         <div className="flex flex-wrap gap-2 mb-4 border-b pb-1 print:hidden">{uniqueDrugs.map(d=>{
-                            const k = d.name.trim().toLowerCase(); const total=Object.values(scores[k]||{}).reduce((a,b)=>a+(parseInt(b)||0),0);
-                            return <button key={d.id} onClick={()=>setActiveTab(k)} className={`px-4 py-2 rounded-t-lg border-t border-x border-b-0 text-sm font-bold ${activeTab===k?'bg-white text-rose-600 -mb-px z-10':'bg-[#faf9f7] text-[#a8a099]'}`}>{d.name} ({total})</button>
+                            const k = d.name.trim().toLowerCase(); const total=sumScores(scores[k]||{});
+                            return <button key={d.id} onClick={()=>setActiveTab(k)} className={`px-4 py-2 rounded-t-lg border-t border-x border-b-0 text-sm font-bold ${activeTab===k?'bg-white text-rose-600 -mb-px z-10':'bg-[#faf9f7] text-[#736b64]'}`}>{d.name} ({total})</button>
                         })}</div>
                         <div className="hidden print:block space-y-4">
                             {uniqueDrugs.map(d => {
                                 const k = d.name.trim().toLowerCase();
                                 const grp = {name: d.name, key: k, periods: drugs.filter(x=>x.name.trim().toLowerCase()===k)};
-                                const tot = Object.values(scores[k]||{}).reduce((a,b)=>a+(parseInt(b)||0),0);
+                                const tot = sumScores(scores[k]||{});
                                 return <div key={k} style={{ pageBreakBefore: 'always' }} className="break-inside-avoid"><WeissmanScoreCard key={k} group={grp} scoreMap={scores[k]} total={tot} onScoreChange={()=>{}} /></div>
                             })}
                         </div>
                         <div className="print:hidden">
                             {activeTab && (
-                                <WeissmanScoreCard group={{name: uniqueDrugs.find(d=>d.name.trim().toLowerCase()===activeTab)?.name, key:activeTab, periods:drugs.filter(d=>d.name.trim().toLowerCase()===activeTab)}} scoreMap={scores[activeTab]||{}} total={Object.values(scores[activeTab]||{}).reduce((a,b)=>a+(parseInt(b)||0),0)} onScoreChange={changeScore}/>
+                                <WeissmanScoreCard group={{name: uniqueDrugs.find(d=>d.name.trim().toLowerCase()===activeTab)?.name, key:activeTab, periods:drugs.filter(d=>d.name.trim().toLowerCase()===activeTab)}} scoreMap={scores[activeTab]||{}} total={sumScores(scores[activeTab]||{})} onScoreChange={changeScore}/>
                             )}
                         </div>
                     </div>

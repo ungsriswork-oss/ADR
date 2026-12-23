@@ -59,7 +59,7 @@ const AgepTimeline = ({ drugs, labs, onsetDate }) => {
   }, [safeDrugs, safeLabs, onsetDate]);
 
   if (safeDrugs.length === 0 && safeLabs.length === 0) 
-      return <div className="h-24 flex items-center justify-center text-[#a8a099] border-dashed border-2 rounded-[8px] bg-[#faf9f7]">Add data to generate timeline</div>;
+      return <div className="h-24 flex items-center justify-center text-[#736b64] border-dashed border-2 rounded-[8px] bg-[#faf9f7]">Add data to generate timeline</div>;
 
   return (
     // ✅ เพิ่ม print:print-color-adjust-exact เพื่อบังคับให้ Browser พิมพ์สีพื้นหลังและเส้น
@@ -80,7 +80,7 @@ const AgepTimeline = ({ drugs, labs, onsetDate }) => {
                     if (pct < 0 || pct > 100) return null;
                     return (
                         <div key={i} className="absolute top-0 bottom-0 border-l border-[#f4f2ee] print:border-[#d6d0c8]" style={{ left: `${pct}%` }}>
-                            <div className="absolute -bottom-6 -translate-x-1/2 text-[10px] text-[#a8a099] whitespace-nowrap print:text-black">
+                            <div className="absolute -bottom-6 -translate-x-1/2 text-[10px] text-[#736b64] whitespace-nowrap print:text-black">
                                 {new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                             </div>
                         </div>
@@ -107,7 +107,7 @@ const AgepTimeline = ({ drugs, labs, onsetDate }) => {
 
             {/* 1. HEADER ROW */}
             <div className="flex h-6 items-end pb-1 border-b border-[#f4f2ee] print:border-[#d6d0c8]">
-                <div className={`${LABEL_WIDTH_CLASS} shrink-0 font-bold text-xs text-right pr-6 text-[#a8a099] print:text-black`}>DRUG</div>
+                <div className={`${LABEL_WIDTH_CLASS} shrink-0 font-bold text-xs text-right pr-6 text-[#736b64] print:text-black`}>DRUG</div>
                 <div className="flex-1"></div>
             </div>
 
@@ -156,12 +156,12 @@ const AgepTimeline = ({ drugs, labs, onsetDate }) => {
             {/* 3. LABS ROW */}
             <div className="pt-4">
                 <div className="flex h-6 items-end pb-1 border-b border-[#f4f2ee] mb-2 print:border-[#d6d0c8]">
-                    <div className={`${LABEL_WIDTH_CLASS} shrink-0 font-bold text-xs text-right pr-6 text-[#a8a099] print:text-black`}>LAB DATA</div>
+                    <div className={`${LABEL_WIDTH_CLASS} shrink-0 font-bold text-xs text-right pr-6 text-[#736b64] print:text-black`}>LAB DATA</div>
                     <div className="flex-1"></div>
                 </div>
                 
                 <div className="flex h-12 items-center relative z-10">
-                    <div className={`${LABEL_WIDTH_CLASS} shrink-0 pr-6 text-right text-[10px] text-[#a8a099] print:text-black`}>
+                    <div className={`${LABEL_WIDTH_CLASS} shrink-0 pr-6 text-right text-[10px] text-[#736b64] print:text-black`}>
                         <div>Temp / WBC / Neu</div>
                     </div>
                     <div className="flex-1 relative h-full">
@@ -281,73 +281,62 @@ const AgepAssessment = (props) => {
   const onsetDate = props.symptomDate || '';
   const setOnsetDate = props.setSymptomDate || (() => {});
 
-  const [analyzed, setAnalyzed] = useState(false);
-  const [bmi, setBmi] = useState('');
+  const [analyzed, setAnalyzed] = useState(!!props.isSavedCase);
+  const saved = props.savedResult?.rawData || {};
+  const [bmi, setBmi] = useState(saved.bmi || (saved.clinical?.isObese ? '30' : ''));
   const [showInfo, setShowInfo] = useState(false);
   
-  const [clinical, setClinical] = useState({ 
-      typicalPustules: false, 
-      noMucosalInvolvement: false,
-      acuteOnset: false, 
-      isObese: false 
+  const [checks, setClinical] = useState({
+    typicalPustules: false,
+    noMucosalInvolvement: false,
+    acuteOnset: null, // null = คำนวณจากวันที่, true/false = ผู้ใช้เลือกเอง
+    ...(saved.checks || saved.clinical || {}),
   });
-  
   const [newLab, setNewLab] = useState({ date: '', temp: '', wbc: '', neutrophil: '' });
   const [newDrug, setNewDrug] = useState({ name: '', startDate: '', endDate: '' });
   const resultsRef = useRef(null);
 
-  useEffect(() => { setClinical(p => ({ ...p, isObese: parseFloat(bmi) >= 30 })); }, [bmi]);
-  useEffect(() => {
-     if (onsetDate && drugs.length > 0) {
-         const isAcute = drugs.some(d => {
-             const diff = (new Date(onsetDate) - new Date(d.startDate)) / 86400000;
-             return diff >= 0 && diff <= 10;
-         });
-         if (isAcute) setClinical(p => ({ ...p, acuteOnset: true }));
-     }
-  }, [drugs, onsetDate]);
+  const autoAcute = !!onsetDate && drugs.some(d => {
+    const diff = (new Date(onsetDate) - new Date(d.startDate)) / 86400000;
+    return diff >= 0 && diff <= 10;
+  });
+  const clinical = {
+    ...checks,
+    acuteOnset: checks.acuteOnset ?? autoAcute,
+    isObese: parseFloat(bmi) >= 30,
+  };
 
-  const score = useMemo(() => {
-      let s = 0;
-      if (clinical.typicalPustules) s++;
-      if (clinical.noMucosalInvolvement) s++;
-      if (clinical.acuteOnset) s++;
-      if (clinical.isObese) s++;
-      
-      let interp = 'Unlikely';
-      if (s === 4) interp = 'Very likely case';
-      else if (s === 3) interp = 'Probable case';
-      else if (s === 2) interp = 'Possible case';
-      else if (s === 1) interp = 'Very improbable';
-      else interp = 'No AGEP';
-      
-      return { total: s, interpretation: interp };
-  }, [clinical]);
+  const total = [clinical.typicalPustules, clinical.noMucosalInvolvement, clinical.acuteOnset, clinical.isObese].filter(Boolean).length;
+  const score = { total, interpretation: ['No AGEP', 'Very improbable', 'Possible case', 'Probable case', 'Very likely case'][total] };
+
+  // ส่งผลให้ parent ทุกครั้งที่ข้อมูลเปลี่ยน เพื่อให้ Save ได้ค่าล่าสุดเสมอ
+  const { onAnalysisComplete } = props;
+  useEffect(() => {
+    onAnalysisComplete?.({ type: 'Optimized AGEP 2025', score: total, interpretation: score.interpretation, rawData: { onsetDate, checks, bmi } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checks, bmi, total, onsetDate]);
 
   const handleAnalyze = () => {
       setAnalyzed(true);
-      if (props.onAnalysisComplete) {
-          props.onAnalysisComplete({ type: 'Optimized AGEP 2025', score: score.total, interpretation: score.interpretation, rawData: { drugs, labs, onsetDate, clinical } });
-      }
       setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
   };
 
   return (
-    <div className="w-full space-y-6 animate-fade-in font-[Inter,system-ui,sans-serif]">
+    <div className="w-full space-y-6 animate-fade-in font-[Inter,Sarabun,system-ui,sans-serif]">
         {/* INPUT SECTION */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 print:hidden">
             {/* Drugs & Onset */}
             <div className="bg-white p-6 rounded-[10px] shadow-[0_1px_4px_rgba(0,0,0,0.05)] border border-[#ebe8e2]">
                 <h3 className="font-bold text-[#1a6b62] mb-4 flex items-center gap-2 text-lg"><Pill size={24}/> Drugs & Onset</h3>
                 <div className="mb-6">
-                    <label className="text-xs font-bold text-[#a8a099] mb-1 block">ONSET DATE</label>
+                    <label className="text-xs font-bold text-[#736b64] mb-1 block">ONSET DATE</label>
                     <input type="date" className="w-full border-2 border-[#ebe8e2] rounded-[8px] p-3 text-base font-bold text-[#1a6b62] focus:border-[#2a9d8f] focus:ring-[rgba(42,157,143,0.18)]" value={onsetDate} onChange={e => setOnsetDate(e.target.value)} />
                 </div>
                 <div className="flex flex-col gap-3 mb-4 bg-[#e6f4f1] p-4 rounded-[10px] border border-[#b2ddd7]">
-                    <div><label className="text-xs text-[#a8a099] font-bold block mb-1">DRUG NAME</label><input className="w-full border border-[#d6d0c8] rounded-[8px] p-2.5 text-base" placeholder="Enter Drug Name..." value={newDrug.name} onChange={e => setNewDrug({...newDrug, name: e.target.value})} /></div>
+                    <div><label className="text-xs text-[#736b64] font-bold block mb-1">DRUG NAME</label><input className="w-full border border-[#d6d0c8] rounded-[8px] p-2.5 text-base" placeholder="Enter Drug Name..." value={newDrug.name} onChange={e => setNewDrug({...newDrug, name: e.target.value})} /></div>
                     <div className="flex gap-3">
-                        <div className="flex-1"><label className="text-xs text-[#a8a099] font-bold block mb-1">START DATE</label><input type="date" className="w-full border border-[#d6d0c8] rounded-[8px] p-2.5 text-base" value={newDrug.startDate} onChange={e => setNewDrug({...newDrug, startDate: e.target.value})} /></div>
-                        <div className="flex-1"><label className="text-xs text-[#a8a099] font-bold block mb-1">END DATE (Optional)</label><input type="date" className="w-full border border-[#d6d0c8] rounded-[8px] p-2.5 text-base" value={newDrug.endDate} onChange={e => setNewDrug({...newDrug, endDate: e.target.value})} /></div>
+                        <div className="flex-1"><label className="text-xs text-[#736b64] font-bold block mb-1">START DATE</label><input type="date" className="w-full border border-[#d6d0c8] rounded-[8px] p-2.5 text-base" value={newDrug.startDate} onChange={e => setNewDrug({...newDrug, startDate: e.target.value})} /></div>
+                        <div className="flex-1"><label className="text-xs text-[#736b64] font-bold block mb-1">END DATE (Optional)</label><input type="date" className="w-full border border-[#d6d0c8] rounded-[8px] p-2.5 text-base" value={newDrug.endDate} onChange={e => setNewDrug({...newDrug, endDate: e.target.value})} /></div>
                     </div>
                     <button onClick={() => { if(newDrug.name && newDrug.startDate) { setDrugs([...drugs, {...newDrug, id: Date.now()}]); setNewDrug({name:'', startDate:'', endDate: ''}); } }} className="bg-[#2a9d8f] text-white py-3 rounded-[8px] text-base font-bold shadow-[0_1px_4px_rgba(0,0,0,0.05)] hover:bg-[#1a6b62] mt-2 w-full">+ Add Drug</button>
                 </div>
@@ -355,8 +344,8 @@ const AgepAssessment = (props) => {
                     {drugs.length === 0 && <div className="text-center text-[#d6d0c8] py-6 italic">No drugs added yet</div>}
                     {drugs.map(d => (
                         <div key={d.id} className="flex justify-between border border-[#f4f2ee] p-3 rounded-[8px] items-center bg-[#faf9f7]">
-                            <div><span className="font-bold block text-[#2d2926] text-base">{d.name}</span><span className="text-sm text-[#a8a099]">{d.startDate} {d.endDate ? `➝ ${d.endDate}` : '(Ongoing)'}</span></div>
-                            <button onClick={() => setDrugs(drugs.filter(x => x.id !== d.id))} className="text-[#a8a099] hover:text-[#e07060] p-2"><Trash2 size={18}/></button>
+                            <div><span className="font-bold block text-[#2d2926] text-base">{d.name}</span><span className="text-sm text-[#736b64]">{d.startDate} {d.endDate ? `➝ ${d.endDate}` : '(Ongoing)'}</span></div>
+                            <button onClick={() => setDrugs(drugs.filter(x => x.id !== d.id))} className="text-[#736b64] hover:text-[#e07060] p-2"><Trash2 size={18}/></button>
                         </div>
                     ))}
                 </div>
@@ -367,18 +356,18 @@ const AgepAssessment = (props) => {
                 <h3 className="font-bold text-[#1a6b62] mb-4 flex items-center gap-2 text-lg"><Droplet size={24}/> Labs (WBC/Neutro)</h3>
                 <div className="bg-[#e6f4f1] p-4 rounded-[10px] border border-[#b2ddd7] mb-4">
                     <div className="flex gap-3 mb-3 items-end">
-                        <div className="w-32"><label className="text-xs text-[#a8a099] font-bold block mb-1">DATE</label><input type="date" className="w-full border border-[#d6d0c8] rounded-[8px] p-2 text-sm" value={newLab.date} onChange={e => setNewLab({...newLab, date: e.target.value})} /></div>
+                        <div className="w-32"><label className="text-xs text-[#736b64] font-bold block mb-1">DATE</label><input type="date" className="w-full border border-[#d6d0c8] rounded-[8px] p-2 text-sm" value={newLab.date} onChange={e => setNewLab({...newLab, date: e.target.value})} /></div>
                         <div className="flex-1 grid grid-cols-3 gap-2">
-                            <div><label className="text-xs text-[#a8a099] font-bold block mb-1">TEMP</label><input type="number" className="w-full border border-[#d6d0c8] rounded-[8px] p-2 text-sm" placeholder="°C" value={newLab.temp} onChange={e => setNewLab({...newLab, temp: e.target.value})} /></div>
-                            <div><label className="text-xs text-[#a8a099] font-bold block mb-1">WBC</label><input type="number" className="w-full border border-[#d6d0c8] rounded-[8px] p-2 text-sm" placeholder="x10³" value={newLab.wbc} onChange={e => setNewLab({...newLab, wbc: e.target.value})} /></div>
-                            <div><label className="text-xs text-[#a8a099] font-bold block mb-1">NEU%</label><input type="number" className="w-full border border-[#d6d0c8] rounded-[8px] p-2 text-sm" placeholder="%" value={newLab.neutrophil} onChange={e => setNewLab({...newLab, neutrophil: e.target.value})} /></div>
+                            <div><label className="text-xs text-[#736b64] font-bold block mb-1">TEMP</label><input type="number" className="w-full border border-[#d6d0c8] rounded-[8px] p-2 text-sm" placeholder="°C" value={newLab.temp} onChange={e => setNewLab({...newLab, temp: e.target.value})} /></div>
+                            <div><label className="text-xs text-[#736b64] font-bold block mb-1">WBC</label><input type="number" className="w-full border border-[#d6d0c8] rounded-[8px] p-2 text-sm" placeholder="x10³" value={newLab.wbc} onChange={e => setNewLab({...newLab, wbc: e.target.value})} /></div>
+                            <div><label className="text-xs text-[#736b64] font-bold block mb-1">NEU%</label><input type="number" className="w-full border border-[#d6d0c8] rounded-[8px] p-2 text-sm" placeholder="%" value={newLab.neutrophil} onChange={e => setNewLab({...newLab, neutrophil: e.target.value})} /></div>
                         </div>
                     </div>
                     <button onClick={() => { if(newLab.date) { setLabs([...labs, {...newLab, id: Date.now()}].sort((a,b)=>new Date(a.date)-new Date(b.date))); setNewLab({date:'', temp:'', wbc:'', neutrophil:''}); } }} className="bg-[#2a9d8f] text-white py-2.5 w-full rounded-[8px] text-base font-bold shadow-[0_1px_4px_rgba(0,0,0,0.05)] hover:bg-[#1a6b62]">+ Add Lab Entry</button>
                 </div>
                 <div className="max-h-[300px] overflow-y-auto bg-white p-1 rounded space-y-2">
                     {labs.length === 0 && <div className="text-center text-[#d6d0c8] py-6 italic">No labs added yet</div>}
-                    {labs.map(l => <div key={l.id} className="flex justify-between border border-[#f4f2ee] p-3 rounded-[8px] items-center bg-[#faf9f7] text-base"><span><span className="font-mono text-[#a8a099] font-bold mr-2">{l.date}:</span> T{l.temp} W{l.wbc} N{l.neutrophil}</span> <button onClick={() => setLabs(labs.filter(x => x.id !== l.id))} className="text-[#a8a099] hover:text-[#e07060] p-2"><Trash2 size={18}/></button></div>)}
+                    {labs.map(l => <div key={l.id} className="flex justify-between border border-[#f4f2ee] p-3 rounded-[8px] items-center bg-[#faf9f7] text-base"><span><span className="font-mono text-[#736b64] font-bold mr-2">{l.date}:</span> T{l.temp} W{l.wbc} N{l.neutrophil}</span> <button onClick={() => setLabs(labs.filter(x => x.id !== l.id))} className="text-[#736b64] hover:text-[#e07060] p-2"><Trash2 size={18}/></button></div>)}
                 </div>
             </div>
         </div>
@@ -389,8 +378,8 @@ const AgepAssessment = (props) => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8 print:gap-4">
                 <div className="space-y-4">
                     <label className="flex items-center gap-4 p-4 border border-[#ebe8e2] rounded-[10px] hover:bg-[#e6f4f1] cursor-pointer transition-colors bg-[#faf9f7] 50 print:bg-white print:border-[#d6d0c8] print:p-2">
-                        <input type="checkbox" className="accent-[#2a9d8f] w-6 h-6 print:w-4 print:h-4" checked={clinical.typicalPustules} onChange={e => setClinical({...clinical, typicalPustules: e.target.checked})} />
-                        <div><div className="font-bold text-lg text-[#2d2926] print:text-black print:text-sm">Typical Pustules (+1)</div><div className="text-sm text-[#a8a099] print:text-[#2d2926] print:text-xs">Non-follicular, &lt;5mm, numerous</div></div>
+                        <input type="checkbox" className="accent-[#2a9d8f] w-6 h-6 print:w-4 print:h-4" checked={clinical.typicalPustules} onChange={e => setClinical({...checks, typicalPustules: e.target.checked})} />
+                        <div><div className="font-bold text-lg text-[#2d2926] print:text-black print:text-sm">Typical Pustules (+1)</div><div className="text-sm text-[#736b64] print:text-[#2d2926] print:text-xs">Non-follicular, &lt;5mm, numerous</div></div>
                     </label>
                     <div className="p-4 border border-[#ebe8e2] rounded-[10px] bg-[#faf9f7] flex items-center justify-between print:bg-white print:border-[#d6d0c8] print:p-2">
                         <div className="flex items-center gap-3 text-[#2d2926] print:text-black"><Scale size={24} className="print:w-5 print:h-5"/><span className="font-bold text-lg print:text-sm">BMI ≥ 30 (+1)</span></div>
@@ -399,11 +388,11 @@ const AgepAssessment = (props) => {
                 </div>
                 <div className="space-y-4">
                     <label className="flex items-center gap-4 p-4 border border-[#ebe8e2] rounded-[10px] hover:bg-[#e6f4f1] cursor-pointer transition-colors bg-[#faf9f7] 50 print:bg-white print:border-[#d6d0c8] print:p-2">
-                        <input type="checkbox" className="accent-[#2a9d8f] w-6 h-6 print:w-4 print:h-4" checked={clinical.acuteOnset} onChange={e => setClinical({...clinical, acuteOnset: e.target.checked})} />
-                        <div><div className="font-bold text-lg text-[#2d2926] print:text-black print:text-sm">Acute Onset (+1)</div><div className="text-sm text-[#a8a099] print:text-[#2d2926] print:text-xs">≤ 10 days latency from drug start</div></div>
+                        <input type="checkbox" className="accent-[#2a9d8f] w-6 h-6 print:w-4 print:h-4" checked={clinical.acuteOnset} onChange={e => setClinical({...checks, acuteOnset: e.target.checked})} />
+                        <div><div className="font-bold text-lg text-[#2d2926] print:text-black print:text-sm">Acute Onset (+1)</div><div className="text-sm text-[#736b64] print:text-[#2d2926] print:text-xs">≤ 10 days latency from drug start</div></div>
                     </label>
                     <label className="flex items-center gap-4 p-4 border border-[#ebe8e2] rounded-[10px] hover:bg-[#e6f4f1] cursor-pointer transition-colors bg-[#faf9f7] 50 print:bg-white print:border-[#d6d0c8] print:p-2">
-                        <input type="checkbox" className="accent-[#2a9d8f] w-6 h-6 print:w-4 print:h-4" checked={clinical.noMucosalInvolvement} onChange={e => setClinical({...clinical, noMucosalInvolvement: e.target.checked})} />
+                        <input type="checkbox" className="accent-[#2a9d8f] w-6 h-6 print:w-4 print:h-4" checked={clinical.noMucosalInvolvement} onChange={e => setClinical({...checks, noMucosalInvolvement: e.target.checked})} />
                         <div><div className="font-bold text-lg text-[#2d2926] print:text-black print:text-sm">No Mucosal Involvement (+1)</div><div className="text-sm text-[#2a9d8f] font-bold print:text-[#1a6b62] print:text-xs">Check if mucosa is SPARED (Not affected)</div></div>
                     </label>
                 </div>
@@ -412,9 +401,9 @@ const AgepAssessment = (props) => {
 
         {/* ANALYZE BUTTON */}
         {/* Live score counter */}
-        <div className="flex items-center gap-4 bg-white border border-[#ebe8e2] rounded-[10px] p-4 print:hidden">
+        <div className="flex flex-wrap items-center gap-4 bg-white border border-[#ebe8e2] rounded-[10px] p-4 print:hidden">
           <div>
-            <div className="text-[10px] font-semibold text-[#a8a099] uppercase tracking-wider mb-1">AGEP score</div>
+            <div className="text-[10px] font-semibold text-[#736b64] uppercase tracking-wider mb-1">AGEP score</div>
             <div className="flex items-baseline gap-1">
               <span className="text-3xl font-bold text-[#2a9d8f]">{score.total}</span>
               <span className="text-lg text-[#d6d0c8] font-light">/ 4</span>
@@ -430,7 +419,7 @@ const AgepAssessment = (props) => {
             score.total === 4 ? 'bg-[#e6f4f1] text-[#1a6b62] border border-[#b2ddd7]' :
             score.total === 3 ? 'bg-[#fff0e4] text-[#c4620a] border border-[#f5cfa8]' :
             score.total === 2 ? 'bg-[#fef6e4] text-[#9b6e00] border border-[#f0d98a]' :
-            'bg-[#f4f2ee] text-[#a8a099] border border-[#ebe8e2]'
+            'bg-[#f4f2ee] text-[#736b64] border border-[#ebe8e2]'
           }`}>
             {score.interpretation}
           </div>
@@ -449,8 +438,8 @@ const AgepAssessment = (props) => {
             <div ref={resultsRef} className="space-y-8">
                 {/* Result Card */}
                 <div className="bg-white border-2 border-[#b2ddd7] p-8 rounded-[10px] text-center shadow-[0_4px_16px_rgba(0,0,0,0.08)] print:shadow-none print:border-[#d6d0c8] print:p-4 break-inside-avoid">
-                    <div className="text-sm font-bold text-[#a8a099] uppercase tracking-widest mb-3 print:mb-1 print:text-black">Final Diagnosis Score</div>
-                    <div className="text-7xl font-black text-[#1a6b62] print:text-black print:text-5xl">{score.total} <span className="text-3xl text-[#d6d0c8] font-normal print:text-[#a8a099]">/ 4</span></div>
+                    <div className="text-sm font-bold text-[#736b64] uppercase tracking-widest mb-3 print:mb-1 print:text-black">Final Diagnosis Score</div>
+                    <div className="text-7xl font-black text-[#1a6b62] print:text-black print:text-5xl">{score.total} <span className="text-3xl text-[#d6d0c8] font-normal print:text-[#736b64]">/ 4</span></div>
                     <div className="inline-block px-6 py-2 bg-[#e6f4f1] text-[#0f4d48] rounded-full font-bold mt-4 text-lg border border-[#b2ddd7] print:bg-white print:border-[#d6d0c8] print:text-black print:text-sm print:mt-2">{score.interpretation}</div>
                 </div>
 
@@ -481,7 +470,7 @@ const AgepAssessment = (props) => {
                                 className="max-w-full h-auto rounded shadow-[0_1px_4px_rgba(0,0,0,0.05)]"
                             />
                         </div>
-                        <div className="mt-6 text-[#a8a099] text-sm border-t pt-4">
+                        <div className="mt-6 text-[#736b64] text-sm border-t pt-4">
                             <p className="font-bold mb-1">Reference:</p>
                             <p>Optimizing the EuroSCAR criteria for acute generalized exanthematous pustulosis: A streamlined diagnostic model (JAAD 2025)</p>
                         </div>
@@ -493,4 +482,4 @@ const AgepAssessment = (props) => {
   );
 };
 
-export default AgepAssessment;
+export default AgepAssessment;

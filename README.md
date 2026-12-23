@@ -1,16 +1,31 @@
-# React + Vite
+# Yommarat ADR Tools
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+เครื่องมือช่วยประเมินอาการไม่พึงประสงค์จากยา งานพัฒนาระบบยา โรงพยาบาลเจ้าพระยายมราช
+(React + Vite, ข้อมูลผู้ป่วยเก็บใน localStorage ของ browser ที่ใช้เท่านั้น)
 
-Currently, two official plugins are available:
+## คำสั่ง
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+| คำสั่ง | ใช้ทำอะไร |
+| --- | --- |
+| `npm install` | ติดตั้ง (ต้องรันใหม่หลังอัปเดตนี้ เพราะ dependencies เปลี่ยน) |
+| `npm run dev` | เปิดเครื่องพัฒนา |
+| `npm test` | ทดสอบสูตรคะแนน |
+| `npm run build` | สร้างไฟล์ขึ้นเว็บ |
 
-## React Compiler
+## โครงสร้าง
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- `src/lib/scoring.js` สูตรคะแนนทั้งหมด ยกเว้นการรวมคะแนน AGEP และ Drug fever ที่อยู่ในหน้าของตัวเอง
+- `src/lib/scoring.test.js` test ของสูตร เพิ่มทุกครั้งที่แก้เกณฑ์
+- `src/components/` ตารางคะแนน Naranjo / Weissman ที่ใช้ร่วมกัน
+- `src/pages/` หน้าของแต่ละเครื่องมือ
+- ถ้าแก้เกณฑ์จนคะแนนเปลี่ยน ให้เพิ่ม `SCORING_VERSION` เพื่อให้เคสเก่าขึ้นแถบเตือนให้คำนวณใหม่
 
-## Expanding the ESLint configuration
+## แหล่งอ้างอิงของเกณฑ์
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- RUCAM: Danan & Teschke, Int J Mol Sci 2016;17(1):14. doi:10.3390/ijms17010014
+- ALDEN: Sassolas et al., Clin Pharmacol Ther 2010. doi:10.1038/clpt.2009.252
+- RegiSCAR: Kardaun et al., Br J Dermatol 2007. doi:10.1111/j.1365-2133.2006.07704.x
+- AGEP: Optimized criteria, J Am Acad Dermatol. doi:10.1016/j.jaad.2025.12.036
+- Pancreatitis: Weissman et al., World J Gastroenterol 2020;26(22):2902
+- SAMS-CI: Rosenson et al., Cardiovasc Drugs Ther 2017;31:179-186. doi:10.1007/s10557-017-6723-4
+- Drug fever: นิยามจาก Someko et al., Ann Clin Epidemiol 2023;5(4):95-106 น้ำหนักคะแนนและจุดตัดเป็นเกณฑ์ภายใน ยังไม่ผ่านการ validate

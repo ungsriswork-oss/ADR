@@ -1,4 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 /* ── DESIGN TOKENS ── */
 :root {
@@ -6,7 +8,7 @@
   --stone-1: #f4f2ee;
   --stone-2: #ebe8e2;
   --stone-3: #d6d0c8;
-  --stone-4: #a8a099;
+  --stone-4: #736b64;
   --stone-5: #6b6360;
   --stone-6: #2d2926;
 
@@ -47,7 +49,7 @@
 
 body {
   margin: 0;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', 'Sarabun', system-ui, -apple-system, sans-serif;
   font-size: 14px;
   line-height: 1.6;
   color: var(--stone-6);
@@ -64,7 +66,7 @@ body {
 }
 
 h1, h2, h3, h4 {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: 'Inter', 'Sarabun', system-ui, sans-serif;
   font-weight: 600;
   color: var(--stone-6);
   margin: 0;
@@ -76,7 +78,7 @@ input[type="number"],
 input[type="date"],
 select,
 textarea {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: 'Inter', 'Sarabun', system-ui, sans-serif;
   font-size: 13px;
   color: var(--stone-6);
   background: #fff;
@@ -85,8 +87,8 @@ textarea {
   padding: 7px 10px;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
-  -webkit-appearance: none;
 }
+input[type="text"], input[type="number"], textarea { -webkit-appearance: none; appearance: none; }
 
 input:focus,
 select:focus,

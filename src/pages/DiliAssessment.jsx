@@ -1,44 +1,79 @@
 import React, { useState, useEffect, useRef } from 'react';
+import {
+  ALP_ULN, ALT_ULN, applyAuto, classifyLiver, interpretRucam as rucamLevel, isCholestaticTrack, mergeCourses,
+  rucamConcomitant, rucamCourse, rucamRechallenge, rucamTime, setManual, sumScores,
+} from '../lib/scoring';
 
 // --- 1. CONFIGURATION ---
-const criteriaOptions = {
-  time: [
-    { value: 2, label: '5 - 90 days (Best fit)' },
-    { value: 1, label: '< 5 days OR > 90 days' },
-    { value: 0, label: 'Other / Unknown' },
-    { value: -2, label: 'Incompatible (Start > Onset)' },
-  ],
-  course: [
-    { value: 3, label: 'ALT decr ≥50% in 8d' },
-    { value: 2, label: 'ALT decr ≥50% in 30d' },
-    { value: 1, label: 'ALT decr <50% in 30d' },
-    { value: 0, label: 'No significant decrease' },
-  ],
-  risk: [
-    { value: 2, label: 'Age >55 + Alcohol/Preg' },
-    { value: 1, label: 'Age >55 or Alcohol/Preg' },
-    { value: 0, label: 'None' },
-  ],
+// Updated RUCAM: Danan & Teschke 2016 (Table 2 = hepatocellular, Table 3 = cholestatic/mixed)
+const COMMON_OPTIONS = {
   concomitant: [
-    { value: 0, label: 'None / No overlap' },
-    { value: -1, label: 'Concomitant drug present' },
-    { value: -2, label: 'Inconclusive cause' },
+    { value: 0, label: 'ไม่มี / ไม่มีข้อมูล / เวลาไม่เข้ากัน' },
+    { value: -1, label: 'มียาอื่นที่เวลาเข้าได้' },
+    { value: -2, label: 'มี hepatotoxin ที่รู้จัก และเวลาเข้าได้' },
+    { value: -3, label: 'ยาอื่นมีหลักฐานชัด (rechallenge / validated test)' },
   ],
   nonDrug: [
-    { value: 2, label: 'Ruled out (Group I & II)' },
-    { value: 1, label: 'Ruled out (Group I only)' },
-    { value: 0, label: 'Not ruled out / Possible' },
-    { value: -2, label: 'Non-drug cause identified' },
+    { value: 2, label: 'ตัดออกได้ครบ Group I และ II' },
+    { value: 1, label: 'ตัดออกได้ครบ 7 ข้อของ Group I' },
+    { value: 0, label: 'ตัดออกได้ 5-6 ข้อของ Group I' },
+    { value: -2, label: 'ตัดออกได้น้อยกว่า 5 ข้อ / ยังไม่ได้ตรวจ' },
+    { value: -3, label: 'สาเหตุอื่นมีความเป็นไปได้สูง' },
   ],
   previous: [
-    { value: 2, label: 'Reaction labeled' },
-    { value: 1, label: 'Reaction published' },
-    { value: 0, label: 'Unknown / No info' },
+    { value: 2, label: 'มีระบุในเอกสารกำกับยา' },
+    { value: 1, label: 'มีรายงานตีพิมพ์ แต่ไม่อยู่ในเอกสารกำกับยา' },
+    { value: 0, label: 'ไม่ทราบ / ไม่มีรายงาน' },
+  ],
+};
+const HEP_OPTIONS = {
+  ...COMMON_OPTIONS,
+  time: [
+    { value: 2, label: '5-90 วันหลังเริ่มยา (ได้ยาซ้ำ: 1-15 วัน)' },
+    { value: 1, label: '<5 หรือ >90 วัน หรือ ≤15 วันหลังหยุดยา' },
+    { value: 0, label: 'ไม่เข้าเกณฑ์ / ไม่ทราบ' },
+  ],
+  course: [
+    { value: 3, label: 'ALT ลด ≥50% ใน 8 วัน' },
+    { value: 2, label: 'ALT ลด ≥50% ใน 30 วัน' },
+    { value: 0, label: 'ไม่มีข้อมูล / ยังใช้ยา / ลด ≥50% หลังวันที่ 30' },
+    { value: -2, label: 'ลด <50% หลังวันที่ 30 หรือกลับสูงขึ้น' },
+  ],
+  risk: [
+    { value: 2, label: 'อายุ ≥55 และดื่มแอลกอฮอล์เกินเกณฑ์' },
+    { value: 1, label: 'อายุ ≥55 หรือดื่มแอลกอฮอล์เกินเกณฑ์' },
+    { value: 0, label: 'ไม่มี' },
   ],
   rechallenge: [
-    { value: 3, label: 'Positive (Recurrence)' },
-    { value: 0, label: 'Not done / No data' },
-    { value: -2, label: 'Negative (No Recurrence / Adaptation)' },
+    { value: 3, label: 'ALT ≥2 เท่า จากยานี้ตัวเดียว' },
+    { value: 1, label: 'ALT ≥2 เท่า ร่วมกับยาอื่นที่ใช้ตอนแรก' },
+    { value: 0, label: 'ไม่ได้ให้ซ้ำ / แปลผลไม่ได้' },
+    { value: -2, label: 'ให้ซ้ำแล้ว ALT ไม่เกิน ULN' },
+  ],
+};
+const CHOL_OPTIONS = {
+  ...COMMON_OPTIONS,
+  time: [
+    { value: 2, label: '5-90 วันหลังเริ่มยา (ได้ยาซ้ำ: 1-90 วัน)' },
+    { value: 1, label: '<5 หรือ >90 วัน หรือ ≤30 วันหลังหยุดยา' },
+    { value: 0, label: 'ไม่เข้าเกณฑ์ / ไม่ทราบ' },
+  ],
+  course: [
+    { value: 2, label: 'ALP ลด ≥50% ใน 180 วัน' },
+    { value: 1, label: 'ALP ลด <50% ใน 180 วัน' },
+    { value: 0, label: 'ไม่มีข้อมูล / คงที่ / สูงขึ้น / ยังใช้ยา' },
+  ],
+  risk: [
+    { value: 3, label: 'มีครบ 3 ข้อ' },
+    { value: 2, label: 'มี 2 ข้อ' },
+    { value: 1, label: 'มี 1 ข้อ (อายุ ≥55, แอลกอฮอล์, ตั้งครรภ์)' },
+    { value: 0, label: 'ไม่มี' },
+  ],
+  rechallenge: [
+    { value: 3, label: 'ALP ≥2 เท่า จากยานี้ตัวเดียว' },
+    { value: 1, label: 'ALP ≥2 เท่า ร่วมกับยาอื่นที่ใช้ตอนแรก' },
+    { value: 0, label: 'ไม่ได้ให้ซ้ำ / แปลผลไม่ได้' },
+    { value: -2, label: 'ให้ซ้ำแล้ว ALP ไม่เกิน ULN' },
   ],
 };
 
@@ -50,7 +85,7 @@ const scoreColor = (v) => {
   return { text: '#a8a099', bg: '#f4f2ee', border: '#ebe8e2' };
 };
 
-const RucamRow = ({ label, subLabel, value, onChange, optionsArr, isRequired }) => {
+const RucamRow = ({ label, subLabel, value, onChange, optionsArr, isRequired, isManual }) => {
   const selectedOption = optionsArr.find((o) => o.value === (parseInt(value) ?? 0));
   const displayValue = selectedOption ? selectedOption.label : 'Unknown';
   const safeValue = value ?? 0;
@@ -60,10 +95,13 @@ const RucamRow = ({ label, subLabel, value, onChange, optionsArr, isRequired }) 
     <tr className={`border-b border-[#f4f2ee] last:border-0 break-inside-avoid ${isRequired ? 'bg-[#fef9f5]' : ''}`}>
       <td className="py-3 pl-4 w-[36%] align-middle text-[#2d2926] text-sm print:py-1">
         <span className="font-semibold">{label}</span>
-        {isRequired && (
-          <span className="ml-1.5 text-[9px] font-bold text-[#c4620a] bg-[#fff0e4] border border-[#f5cfa8] px-1.5 py-0.5 rounded uppercase tracking-wide">required</span>
+        {isManual && (
+          <span className="ml-1.5 text-[11px] font-semibold text-[#4a3ab8] bg-[#f0eeff] border border-[#cec8f6] px-1.5 rounded print:hidden">แก้เอง</span>
         )}
-        {subLabel && <div className="text-[11px] text-[#a8a099] mt-0.5 font-normal">{subLabel}</div>}
+        {isRequired && !isManual && (
+          <span className="ml-1.5 text-[9px] font-bold text-[#c4620a] bg-[#fff0e4] border border-[#f5cfa8] px-1.5 py-0.5 rounded">ต้องประเมินเอง</span>
+        )}
+        {subLabel && <div className="text-[11px] text-[#736b64] mt-0.5 font-normal">{subLabel}</div>}
       </td>
       <td className="py-3 px-3 align-middle print:hidden">
         <select
@@ -97,7 +135,9 @@ const RucamCard = ({
   result,
   onScoreChange,
   patientAge,
+  chol,
 }) => {
+  const opts = chol ? CHOL_OPTIONS : HEP_OPTIONS;
   const safeScore = score || {
     time: 0,
     course: 0,
@@ -117,7 +157,7 @@ const RucamCard = ({
         style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
       >
         <div>
-          <h3 className="text-xl font-bold">{group.name}</h3>
+          <h3 className="text-xl font-bold" style={{ color: 'inherit' }}>{group.name}</h3>
           <div className="flex gap-2 text-xs opacity-90 mt-1">
             <span className="bg-white/20 px-2 py-0.5 rounded border border-white/20">
               Latency: {group.latency}
@@ -130,14 +170,17 @@ const RucamCard = ({
           </div>
         </div>
         <div className="text-right">
-          {!result.isExcluded && (
-            <div className="text-4xl font-bold leading-none print:text-xl">{total > 0 ? `+${total}` : total}</div>
-          )}
+          <div className="text-4xl font-bold leading-none print:text-xl">{total > 0 ? `+${total}` : total}</div>
           <div className="text-xs font-semibold uppercase tracking-widest opacity-90 bg-black/20 px-3 py-1 rounded-full inline-block mt-2">
             {result.text}
           </div>
         </div>
       </div>
+      {safeScore._manual?.nonDrug === undefined && (
+        <div className="px-4 py-2 text-sm bg-[#fef6e4] text-[#7a5500] border-b border-[#f0d98a]">
+          คะแนนเบื้องต้น: ยังไม่ได้ยืนยันข้อ 5 (ตัดสาเหตุอื่น) ซึ่งเปลี่ยนคะแนนได้ตั้งแต่ −3 ถึง +2
+        </div>
+      )}
       <div className="bg-white p-2">
         <table className="w-full table-fixed border-collapse">
           <tbody>
@@ -145,50 +188,56 @@ const RucamCard = ({
               label="1. Time to Onset"
               subLabel={group.latencyText || `Diff = ${group.latency} days`}
               value={safeScore.time}
+              isManual={!!safeScore._manual?.time}
               onChange={(e) => onScoreChange(drugKey, 'time', e.target.value)}
-              optionsArr={criteriaOptions.time}
+              optionsArr={opts.time}
             />
             <RucamRow
               label="2. Dechallenge"
               subLabel={group.courseLabel}
               value={safeScore.course}
+              isManual={!!safeScore._manual?.course}
               onChange={(e) => onScoreChange(drugKey, 'course', e.target.value)}
-              optionsArr={criteriaOptions.course}
+              optionsArr={opts.course}
             />
             <RucamRow
               label="3. Risk Factors"
               subLabel={`Age: ${patientAge || 'N/A'}`}
               value={safeScore.risk}
+              isManual={!!safeScore._manual?.risk}
               onChange={(e) => onScoreChange(drugKey, 'risk', e.target.value)}
-              optionsArr={criteriaOptions.risk}
+              optionsArr={opts.risk}
             />
             <RucamRow
               label="4. Concomitant"
               subLabel="Overlap check"
               value={safeScore.concomitant}
+              isManual={!!safeScore._manual?.concomitant}
               onChange={(e) =>
                 onScoreChange(drugKey, 'concomitant', e.target.value)
               }
-              optionsArr={criteriaOptions.concomitant}
+              optionsArr={opts.concomitant}
             />
             <RucamRow
               label="5. Non-Drug Causes"
-              subLabel="Rule out causes"
+              subLabel="Group I: HAV, HBV, HCV, HEV, U/S-CT, แอลกอฮอล์, ความดันต่ำ / Group II: โรคเดิม, CMV, EBV, HSV, VZV"
               value={safeScore.nonDrug}
+              isManual={!!safeScore._manual?.nonDrug}
               onChange={(e) =>
                 onScoreChange(drugKey, 'nonDrug', e.target.value)
               }
-              optionsArr={criteriaOptions.nonDrug}
+              optionsArr={opts.nonDrug}
               isRequired={true}
             />
             <RucamRow
               label="6. Previous Info"
               subLabel="Known toxicity"
               value={safeScore.previous}
+              isManual={!!safeScore._manual?.previous}
               onChange={(e) =>
                 onScoreChange(drugKey, 'previous', e.target.value)
               }
-              optionsArr={criteriaOptions.previous}
+              optionsArr={opts.previous}
               isRequired={true}
             />
             <RucamRow
@@ -199,10 +248,11 @@ const RucamCard = ({
                   : 'No re-exposure'
               }
               value={safeScore.rechallenge}
+              isManual={!!safeScore._manual?.rechallenge}
               onChange={(e) =>
                 onScoreChange(drugKey, 'rechallenge', e.target.value)
               }
-              optionsArr={criteriaOptions.rechallenge}
+              optionsArr={opts.rechallenge}
             />
           </tbody>
         </table>
@@ -210,10 +260,6 @@ const RucamCard = ({
     </div>
   );
 };
-
-// ULN constants (RUCAM 2016 — lab-specific values for Chaophraya Yommarat Hospital)
-const ALT_ULN = 40;   // U/L
-const ALP_ULN = 120;  // U/L
 
 // --- 3. MAIN COMPONENT ---
 const DiliAssessment = ({
@@ -228,7 +274,6 @@ const DiliAssessment = ({
   initialAnalysisResult,
   pharmacistNote,
   onPharmacistNoteChange,
-  analyzeCount,
 }) => {
   const [currentLab, setCurrentLab] = useState({
     date: '',
@@ -277,6 +322,7 @@ const DiliAssessment = ({
     });
     if (prevDataRef.current && prevDataRef.current !== currentDataStr) {
       setAnalysisResult(null);
+      onAnalysisComplete?.(null); // กันบันทึกคะแนนเก่าที่ไม่ตรงกับข้อมูลใหม่
     }
     prevDataRef.current = currentDataStr;
   }, [labEntries, drugList, symptomDate]);
@@ -310,335 +356,67 @@ const DiliAssessment = ({
   const handleDeleteDrug = (id) =>
     setDrugList(drugList.filter((d) => d.id !== id));
 
-  const handleRucamChange = (drugName, criteria, value) => {
-    setRucamScores((prev) => {
-      const newScores = {
-        ...prev,
-        [drugName]: { ...prev[drugName], [criteria]: parseInt(value) },
-      };
-      if (analysisResult) {
-        const updatedRankedDrugs = Object.keys(analysisResult.groupedDrugs)
-          .map((key) => {
-            const s = newScores[key];
-            const total = s
-              ? Object.values(s).reduce((a, b) => a + (Number(b) || 0), 0)
-              : 0;
-            return {
-              name: analysisResult.groupedDrugs[key].name,
-              total: total,
-            };
-          })
-          .sort((a, b) => b.total - a.total);
+  const rank = (groups, scores) => Object.keys(groups)
+    .map((key) => ({ name: groups[key].name, total: sumScores(scores[key]) }))
+    .sort((a, b) => b.total - a.total);
 
-        const newResult = {
-          ...analysisResult,
-          scores: newScores,
-          rankedDrugs: updatedRankedDrugs,
-        };
-        setAnalysisResult(newResult);
-        if (onAnalysisComplete) onAnalysisComplete(newResult);
-      }
-      return newScores;
-    });
+  const handleRucamChange = (key, criteria, value) => {
+    const scores = { ...rucamScores, [key]: setManual(rucamScores[key], criteria, value) };
+    setRucamScores(scores);
+    if (analysisResult) {
+      const next = { ...analysisResult, scores, rankedDrugs: rank(analysisResult.groupedDrugs, scores) };
+      setAnalysisResult(next);
+      onAnalysisComplete?.(next);
+    }
   };
 
   // --- ANALYSIS LOGIC ---
-  useEffect(() => {
-    if (analyzeCount > 0) performAnalysis();
-  }, [analyzeCount]);
-
   const performAnalysis = () => {
-    // ใช้ ALT_ULN = 40, ALP_ULN = 120 จาก module scope ด้านบน
+    const liver = classifyLiver(labEntries, symptomDate);
+    const type = liver.pattern;
+    const chol = isCholestaticTrack(type);
 
-    let rFactor = 0,
-      type = 'Inconclusive',
-      altRatio = 0,
-      alpRatio = 0,
-      usedALT = 0,
-      usedALP = 0;
-
-    if (labEntries.length > 0) {
-      // ค้นหา Lab ที่ใกล้เคียงกับวันที่ Onset มากที่สุด
-      if (symptomDate) {
-        const onsetTime = new Date(symptomDate).getTime();
-        let minDiff = Infinity;
-        let targetLab = labEntries[0];
-
-        labEntries.forEach((l) => {
-          const diff = Math.abs(new Date(l.date).getTime() - onsetTime);
-          if (diff < minDiff) {
-            minDiff = diff;
-            targetLab = l;
-          }
-        });
-
-        usedALT = parseFloat(targetLab.alt || 0);
-        usedALP = parseFloat(targetLab.alp || 0);
-      } else {
-        // Fallback กลับไปใช้ค่า Max หากไม่ได้กำหนด symptomDate
-        usedALT = Math.max(...labEntries.map((l) => parseFloat(l.alt || 0)));
-        usedALP = Math.max(...labEntries.map((l) => parseFloat(l.alp || 0)));
-      }
-
-      altRatio = (usedALT / ALT_ULN).toFixed(2);
-      alpRatio = (usedALP / ALP_ULN).toFixed(2);
-
-      if (parseFloat(alpRatio) > 0) {
-        rFactor = (altRatio / alpRatio).toFixed(2);
-        if (rFactor >= 5) type = 'Hepatocellular';
-        else if (rFactor > 2 && rFactor < 5) type = 'Mixed';
-        else type = 'Cholestatic';
-      }
-    }
+    const knownToxins = ['isoniazid', 'rifampicin', 'rifampin', 'pyrazinamide', 'meropenem', 'amoxicillin', 'clavulanate', 'ethambutol'];
+    const isKnown = (name) => knownToxins.some((t) => name.toLowerCase().includes(t));
 
     const groupedDrugs = {};
     drugList.forEach((drug) => {
-      const key = drug.normalizedName;
-      if (!groupedDrugs[key]) {
-        groupedDrugs[key] = {
-          name: drug.name,
-          segments: [],
-          latency: 'N/A',
-          latencyText: '',
-          timeScore: 0,
-          ageScore: parseInt(patientData?.age || 0) > 55 ? 1 : 0,
-          rechallengeScore: 0,
-          hasRechallenge: false,
-          rechallengeStatus: 'None',
-          concomitantScore: 0,
-          dechallengeScore: 0,
-          courseLabel: 'Unknown',
-          isExcludedTime: false,
-        };
-      }
-      groupedDrugs[key].segments.push(drug);
+      const key = drug.normalizedName || drug.name.trim().toLowerCase();
+      (groupedDrugs[key] = groupedDrugs[key] || { name: drug.name, segments: [] }).segments.push(drug);
+    });
+    Object.values(groupedDrugs).forEach((g) => {
+      g.segments.sort((a, b) => a.startDate.localeCompare(b.startDate));
+      g.courses = mergeCourses(g.segments);
     });
 
-    const updatedRucamScores = { ...rucamScores };
+    const updatedRucamScores = {};
+    Object.entries(groupedDrugs).forEach(([key, g]) => {
+      const others = Object.entries(groupedDrugs).filter(([k]) => k !== key).map(([, o]) => o);
+      const time = rucamTime(g.courses, symptomDate, chol);
+      const last = g.courses[g.courses.length - 1];
+      const course = rucamCourse(labEntries, last.stopDate, chol);
+      const re = rucamRechallenge(g.courses, labEntries, symptomDate, chol, (c) =>
+        others.some((o) => o.courses.some((x) => x.startDate <= (c.stopDate || '9999') && (x.stopDate || '9999') >= c.startDate)));
 
-    Object.keys(groupedDrugs).forEach((key) => {
-      const group = groupedDrugs[key];
-      group.segments.sort(
-        (a, b) => new Date(a.startDate) - new Date(b.startDate)
-      );
+      g.latency = time.latency;
+      g.latencyText = time.text;
+      g.isExcludedTime = !!time.excluded;
+      g.courseLabel = course.text;
+      g.hasRechallenge = re.done;
+      g.rechallengeStatus = re.text;
 
-      // 2. Latency & Timing Check
-      if (symptomDate) {
-        const onsetT = new Date(symptomDate).getTime();
-        const firstStartStr = group.segments[0].startDate;
-
-        // Strict date check (YYYY-MM-DD)
-        if (firstStartStr > symptomDate) {
-          group.latency = 'Post-onset';
-          group.latencyText = 'Started after symptoms';
-          group.timeScore = -2; // Exclude score
-          group.isExcludedTime = true;
-        } else {
-          const relevantSegment = group.segments.find(
-            (seg) => new Date(seg.startDate).getTime() <= onsetT
-          );
-          if (relevantSegment) {
-            const diffDays = Math.ceil(
-              (onsetT - new Date(relevantSegment.startDate).getTime()) /
-                86400000
-            );
-            group.latency = diffDays;
-            if (diffDays >= 5 && diffDays <= 90) group.timeScore = 2;
-            else if (diffDays >= 1 && diffDays < 5) group.timeScore = 1;
-            else if (diffDays > 90) group.timeScore = 1;
-            else group.timeScore = 0;
-          }
-        }
-      }
-
-      // 3. Rechallenge Logic
-      let hasReChal = false;
-      let reChalSegmentIndex = -1;
-
-      // A. Explicit Rechallenge (Gap > 1 day)
-      if (group.segments.length > 1) {
-        for (let i = 1; i < group.segments.length; i++) {
-          const prevStop = group.segments[i - 1].stopDate
-            ? new Date(group.segments[i - 1].stopDate).getTime()
-            : 0;
-          const currStart = new Date(group.segments[i].startDate).getTime();
-          if (prevStop > 0 && currStart - prevStop > 86400000) {
-            hasReChal = true;
-            reChalSegmentIndex = i;
-            break;
-          }
-        }
-      }
-
-      // ยังคงใช้ Peak ALT ตามเดิมสำหรับ Dechallenge/Adaptation
-      const peakALT = Math.max(
-        ...labEntries.map((l) => parseFloat(l.alt || 0))
-      );
-
-      if (hasReChal) {
-        group.hasRechallenge = true;
-        const reStartT = new Date(
-          group.segments[reChalSegmentIndex].startDate
-        ).getTime();
-        const labsAfterRechal = labEntries.filter(
-          (l) => new Date(l.date).getTime() >= reStartT
-        );
-
-        let score = 0;
-        let status = 'No Lab Data';
-
-        if (labsAfterRechal.length > 0) {
-          const maxReChalALT = Math.max(
-            ...labsAfterRechal.map((l) => parseFloat(l.alt || 0))
-          );
-          if (maxReChalALT < 80) {
-            score = -2; // Negative
-            status = 'Negative (No spike)';
-          } else {
-            score = 3; // Positive
-            status = 'Positive (Recurrence)';
-          }
-        }
-        group.rechallengeScore = score;
-        group.rechallengeStatus = status;
-      } else {
-        // B. Adaptation Logic
-        if (labEntries.length > 0 && peakALT > 0) {
-          const peakLab = labEntries.find((l) => parseFloat(l.alt) === peakALT);
-          if (peakLab) {
-            const peakTime = new Date(peakLab.date).getTime();
-            const postPeakLabs = labEntries.filter(
-              (l) => new Date(l.date).getTime() > peakTime
-            );
-
-            if (postPeakLabs.length > 0) {
-              const lowestPostPeakALT = Math.min(
-                ...postPeakLabs.map((l) => parseFloat(l.alt))
-              );
-              const lowestLab = postPeakLabs.find(
-                (l) => parseFloat(l.alt) === lowestPostPeakALT
-              );
-              const lowestTime = new Date(lowestLab.date).getTime();
-
-              // Check if active continuously from Peak to Lowest point
-              const isOngoingDuringDrop = group.segments.some((seg) => {
-                const s = new Date(seg.startDate).getTime();
-                const e = seg.stopDate
-                  ? new Date(seg.stopDate).getTime()
-                  : Infinity;
-                return s <= peakTime && e >= lowestTime;
-              });
-
-              if (isOngoingDuringDrop) {
-                const decreasePct =
-                  ((peakALT - lowestPostPeakALT) / peakALT) * 100;
-                if (decreasePct >= 50) {
-                  group.hasRechallenge = true;
-                  group.rechallengeScore = -2;
-                  group.rechallengeStatus = `Negative (Adaptation: Decr ${decreasePct.toFixed(
-                    0
-                  )}%)`;
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // 4. Dechallenge Logic
-      const lastSegment = group.segments[group.segments.length - 1];
-
-      if (lastSegment.stopDate && labEntries.length > 0 && peakALT > 0) {
-        const stopT = new Date(lastSegment.stopDate).getTime();
-
-        // RUCAM 2016: ดู lab ทั้งหมดหลัง stop ไม่ใช่แค่ lab แรก
-        // หา lab ที่มี ALT ต่ำสุดภายใน 8 วัน (score 3) และภายใน 30 วัน (score 2)
-        const postLabs = labEntries
-          .filter((l) => {
-            const t = new Date(l.date).getTime();
-            return t > stopT && !isNaN(parseFloat(l.alt));
-          })
-          .map((l) => ({
-            ...l,
-            daysAfter: (new Date(l.date).getTime() - stopT) / 86400000,
-            alt: parseFloat(l.alt),
-          }))
-          .sort((a, b) => a.daysAfter - b.daysAfter);
-
-        if (postLabs.length > 0) {
-          // หา lab ที่ ALT ต่ำสุดภายใน 8 วัน
-          const within8 = postLabs.filter((l) => l.daysAfter <= 8);
-          const within30 = postLabs.filter((l) => l.daysAfter <= 30);
-
-          // เลือก lab ที่ให้ decrease สูงสุด (ALT ต่ำสุด) ในช่วงเวลาที่กำหนด
-          const bestWithin8 = within8.length > 0
-            ? within8.reduce((best, l) => l.alt < best.alt ? l : best)
-            : null;
-          const bestWithin30 = within30.length > 0
-            ? within30.reduce((best, l) => l.alt < best.alt ? l : best)
-            : null;
-          const bestOverall = postLabs.reduce((best, l) => l.alt < best.alt ? l : best);
-
-          const pct8  = bestWithin8  ? ((peakALT - bestWithin8.alt)  / peakALT) * 100 : 0;
-          const pct30 = bestWithin30 ? ((peakALT - bestWithin30.alt) / peakALT) * 100 : 0;
-          const pctAll = ((peakALT - bestOverall.alt) / peakALT) * 100;
-
-          if (pct8 >= 50) {
-            // Score 3: ลดลง ≥50% ภายใน 8 วัน
-            group.dechallengeScore = 3;
-            group.courseLabel = `Decr ${pct8.toFixed(0)}% in ${Math.ceil(bestWithin8.daysAfter)}d`;
-          } else if (pct30 >= 50) {
-            // Score 2: ลดลง ≥50% ภายใน 30 วัน
-            group.dechallengeScore = 2;
-            group.courseLabel = `Decr ${pct30.toFixed(0)}% in ${Math.ceil(bestWithin30.daysAfter)}d`;
-          } else if (pctAll >= 0 && bestOverall.daysAfter <= 30) {
-            // Score 1: ลดลง <50% ภายใน 30 วัน
-            group.dechallengeScore = 1;
-            group.courseLabel = `Decr <50% (${pctAll.toFixed(0)}%)`;
-          } else {
-            group.dechallengeScore = 0;
-            group.courseLabel = 'No significant decrease';
-          }
-        }
-      } else {
-        group.dechallengeScore = 0;
-        group.courseLabel = lastSegment.stopDate ? 'Unknown' : 'Ongoing';
-      }
-
-      // 5. Concomitant
-      let hasOverlap = false;
-      Object.keys(groupedDrugs).forEach((otherKey) => {
-        if (otherKey !== key) hasOverlap = true;
-      });
-      if (hasOverlap) group.concomitantScore = -1;
-
-      // 6. Known Toxicity
-      const knownToxins = [
-        'isoniazid',
-        'rifampicin',
-        'pyrazinamide',
-        'meropenem',
-        'amoxicillin',
-        'clavulanate',
-        'ethambutol',
-      ];
-      let knownScore = 0;
-      if (knownToxins.some((t) => group.name.toLowerCase().includes(t))) {
-        knownScore = 2;
-      }
-
-      const existingScore = updatedRucamScores[key] || {};
-
+      const prev = rucamScores[key] || {};
+      // ข้อที่ต้องประเมินเอง: คงค่าที่ผู้ใช้เลือกไว้ ถ้ายังไม่เคยเลือก RUCAM ให้ −2 (ตัดสาเหตุอื่นออกได้ <5 ข้อ)
       updatedRucamScores[key] = {
-        ...existingScore,
-        time: group.timeScore,
-        risk: group.ageScore,
-        rechallenge: group.rechallengeScore,
-        course: group.dechallengeScore,
-        concomitant: group.concomitantScore,
-        nonDrug:
-          existingScore.nonDrug !== undefined ? existingScore.nonDrug : 0,
-        previous: knownScore,
+        ...applyAuto(prev, {
+          time: time.score,
+          course: course.score,
+          risk: parseInt(patientData?.age || 0, 10) >= 55 ? 1 : 0,
+          concomitant: rucamConcomitant(others, symptomDate, chol, isKnown),
+          previous: isKnown(g.name) ? 2 : prev.previous ?? 0,
+          rechallenge: re.score,
+        }),
+        nonDrug: prev.nonDrug ?? -2,
       };
     });
 
@@ -670,84 +448,38 @@ const DiliAssessment = ({
 
     setRucamScores(updatedRucamScores);
 
-    const rankedDrugs = Object.keys(groupedDrugs)
-      .map((key) => {
-        const s = updatedRucamScores[key];
-        const total = s
-          ? Object.values(s).reduce((a, b) => a + (Number(b) || 0), 0)
-          : 0;
-        return { name: groupedDrugs[key].name, total };
-      })
-      .sort((a, b) => b.total - a.total);
-
+    const fx = (x) => (x === null ? '-' : x.toFixed(2));
     const result = {
-      rFactor,
+      rFactor: fx(liver.r),
       type,
-      altRatio,
-      alpRatio,
-      usedALT,
-      usedALP,
+      chol,
+      altRatio: fx(liver.altX),
+      alpRatio: fx(liver.alpX),
+      usedALT: liver.usedALT ?? '-',
+      usedALP: liver.usedALP ?? '-',
+      meetsThreshold: liver.meetsThreshold,
       timelineMeta,
       groupedDrugs,
       scores: updatedRucamScores,
-      rankedDrugs,
+      rankedDrugs: rank(groupedDrugs, updatedRucamScores),
     };
     setAnalysisResult(result);
     if (onAnalysisComplete) onAnalysisComplete(result);
-    if (Object.keys(groupedDrugs).length > 0 && !activeTab)
+    if (Object.keys(groupedDrugs).length > 0 && !groupedDrugs[activeTab])
       setActiveTab(Object.keys(groupedDrugs)[0]);
   };
 
-  const calculateTotalRucam = (scores) =>
-    scores
-      ? Object.values(scores).reduce((a, b) => a + (parseInt(b) || 0), 0)
-      : 0;
-
-  const interpretRucam = (score, rechallengeScore, isExcludedTime) => {
-    // Excluded เมื่อ: ยาเริ่มหลัง onset (isExcludedTime)
-    // หรือ rechallenge negative/adaptation (-2) = ยาไม่ได้ทำให้เกิด DILI
-    // หรือคะแนนรวม <= 0
-    if (isExcludedTime || rechallengeScore === -2 || score <= 0) {
-      return {
-        text: 'Excluded',
-        color: 'bg-[#d6d0c8]',
-        textCol: 'text-[#a8a099]',
-        border: 'border-[#d6d0c8]',
-        light: 'bg-[#f4f2ee]',
-        isExcluded: true,
-      };
-    }
-    if (score >= 9)
-      return {
-        text: 'Highly Probable',
-        color: 'bg-[#b83232]',
-        textCol: 'text-[#b83232]',
-        border: 'border-[#b83232]',
-        light: 'bg-red-50',
-      };
-    if (score >= 6)
-      return {
-        text: 'Probable',
-        color: 'bg-[#2a9d8f]',
-        textCol: 'text-[#c4620a]',
-        border: 'border-[#f5cfa8]',
-        light: 'bg-[#fff0e4]',
-      };
-    if (score >= 3)
-      return {
-        text: 'Possible',
-        color: 'bg-[#fef6e4]',
-        textCol: 'text-yellow-600',
-        border: 'border-yellow-500',
-        light: 'bg-[#fef6e4]',
-      };
-    return {
-      text: 'Unlikely',
-      color: 'bg-[#a8a099]',
-      textCol: 'text-[#a8a099]',
-      border: 'border-[#d6d0c8]',
-      light: 'bg-[#faf9f7]',
-    };
+  const calculateTotalRucam = sumScores;
+  const LEVEL = {
+    Excluded: { color: 'bg-[#6b6360]', border: 'border-[#d6d0c8]', isExcluded: true },
+    'Highly Probable': { color: 'bg-[#b83232]', border: 'border-[#b83232]' },
+    Probable: { color: 'bg-orange-700', border: 'border-orange-700' },
+    Possible: { color: 'bg-yellow-700', border: 'border-yellow-700' },
+    Unlikely: { color: 'bg-[#6b6360]', border: 'border-[#d6d0c8]' },
+  };
+  const interpretRucam = (score, excludedTime) => {
+    const text = rucamLevel(score, excludedTime);
+    return { text, ...LEVEL[text] };
   };
 
   const getRelativeDay = (dateStr) => {
@@ -766,7 +498,7 @@ const DiliAssessment = ({
         </h2>
 
         <div className="print-section mb-6">
-          <h3 className="text-xs font-bold text-[#a8a099] mb-2 text-left print:text-black">
+          <h3 className="text-xs font-bold text-[#736b64] mb-2 text-left print:text-black">
             Serial Lab Monitoring
           </h3>
           <div
@@ -883,7 +615,7 @@ const DiliAssessment = ({
         </div>
 
         <div className="print-section">
-          <h3 className="text-xs font-bold text-[#a8a099] mb-2 text-left print:text-black">
+          <h3 className="text-xs font-bold text-[#736b64] mb-2 text-left print:text-black">
             Culprit Drugs & Onset
           </h3>
           <div className="flex items-center gap-4 mb-4 bg-[#faf9f7] p-3 rounded border border-[#ebe8e2] print:bg-transparent print:border-black">
@@ -946,7 +678,7 @@ const DiliAssessment = ({
             data-html2canvas-ignore
           >
             <div>
-              <label className="text-xs text-[#a8a099] block">Drug Name</label>
+              <label className="text-xs text-[#736b64] block">Drug Name</label>
               <input
                 type="text"
                 placeholder="e.g. Isoniazid"
@@ -956,7 +688,7 @@ const DiliAssessment = ({
               />
             </div>
             <div>
-              <label className="text-xs text-[#a8a099] block">Start Date</label>
+              <label className="text-xs text-[#736b64] block">Start Date</label>
               <input
                 type="date"
                 className="border p-1 rounded w-full"
@@ -967,7 +699,7 @@ const DiliAssessment = ({
               />
             </div>
             <div>
-              <label className="text-xs text-[#a8a099] block">Stop Date</label>
+              <label className="text-xs text-[#736b64] block">Stop Date</label>
               <input
                 type="date"
                 className="border p-1 rounded w-full"
@@ -1000,7 +732,7 @@ const DiliAssessment = ({
                 <h3 className="font-bold text-[#2d2926]">Pharmacist Note</h3>
               </div>
               <textarea
-                className="w-full p-3 border border-[#ebe8e2] rounded-[8px] text-sm text-[#2d2926] focus:outline-none focus:ring-[3px] focus:ring-[rgba(42,157,143,0.18)] focus:border-[#2a9d8f] focus:border-[#2a9d8f] transition-all placeholder:text-[#a8a099] resize-none"
+                className="w-full p-3 border border-[#ebe8e2] rounded-[8px] text-sm text-[#2d2926] focus:outline-none focus:ring-[3px] focus:ring-[rgba(42,157,143,0.18)] focus:border-[#2a9d8f] focus:border-[#2a9d8f] transition-all placeholder:text-[#736b64] resize-none"
                 rows="4"
                 placeholder="Enter additional notes..."
                 value={pharmacistNote}
@@ -1024,7 +756,7 @@ const DiliAssessment = ({
             {symptomDate && analysisResult.timelineMeta ? (
               <div className="w-full relative">
                 <div className="flex items-end pb-2 mb-2 border-b border-[#f4f2ee]">
-                  <div className="w-[15%] text-right pr-4 font-bold text-[#a8a099] text-xs uppercase tracking-wider">
+                  <div className="w-[15%] text-right pr-4 font-bold text-[#736b64] text-xs uppercase tracking-wider">
                     TIMELINE
                   </div>
                   <div className="w-[85%] relative"></div>
@@ -1083,7 +815,7 @@ const DiliAssessment = ({
                       </div>
 
                       <div className="flex w-full mb-2">
-                        <div className="w-[15%] text-right pr-4 font-bold text-[#a8a099] text-[10px]">
+                        <div className="w-[15%] text-right pr-4 font-bold text-[#736b64] text-[10px]">
                           DRUGS
                         </div>
                       </div>
@@ -1126,7 +858,7 @@ const DiliAssessment = ({
                                     className="absolute h-1 top-1/2 -translate-y-1/2 bg-[#a8a099] rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.06)] group-hover/row:bg-[#faf9f7] transition-colors"
                                     style={{
                                       left: `${Math.max(0, leftPct)}%`,
-                                      width: `${Math.max(1, widthPct)}%`,
+                                      width: `${Math.max(1, Math.min(100 - Math.max(0, leftPct), widthPct))}%`,
                                       WebkitPrintColorAdjust: 'exact',
                                       printColorAdjust: 'exact',
                                     }}
@@ -1145,7 +877,7 @@ const DiliAssessment = ({
                                         printColorAdjust: 'exact',
                                       }}
                                     ></div>
-                                    <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[9px] font-medium text-[#a8a099] bg-white border border-[#ebe8e2] px-1.5 rounded opacity-0 group-hover/row:opacity-100 transition-opacity z-50 whitespace-nowrap pointer-events-none shadow-[0_1px_4px_rgba(0,0,0,0.06)]">
+                                    <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[9px] font-medium text-[#736b64] bg-white border border-[#ebe8e2] px-1.5 rounded opacity-0 group-hover/row:opacity-100 transition-opacity z-50 whitespace-nowrap pointer-events-none shadow-[0_1px_4px_rgba(0,0,0,0.06)]">
                                       {getRelativeDay(seg.startDate)} -{' '}
                                       {seg.stopDate
                                         ? getRelativeDay(seg.stopDate)
@@ -1201,7 +933,7 @@ const DiliAssessment = ({
                           key={test}
                           className="flex w-full h-8 items-center border-b border-slate-50"
                         >
-                          <div className="w-[15%] text-right pr-4 text-xs font-bold text-[#a8a099]">
+                          <div className="w-[15%] text-right pr-4 text-xs font-bold text-[#736b64]">
                             {test}
                           </div>
                           <div className="w-[85%] relative h-full">
@@ -1241,7 +973,7 @@ const DiliAssessment = ({
 
                       {/* DATE */}
                       <div className="flex w-full h-10 items-end mt-1 border-t border-[#ebe8e2] pt-1">
-                        <div className="w-[15%] text-right pr-4 text-[10px] font-bold text-[#a8a099] pb-2">
+                        <div className="w-[15%] text-right pr-4 text-[10px] font-bold text-[#736b64] pb-2">
                           Date
                         </div>
                         <div className="w-[85%] relative h-full">
@@ -1259,7 +991,7 @@ const DiliAssessment = ({
                             return (
                               <div
                                 key={idx}
-                                className="absolute bottom-2 text-[10px] text-[#a8a099] font-medium -rotate-45 origin-bottom-left"
+                                className="absolute bottom-2 text-[10px] text-[#736b64] font-medium -rotate-45 origin-bottom-left"
                                 style={{
                                   left: `${leftPct}%`,
                                   transform: 'translateX(-50%) rotate(-45deg)',
@@ -1280,7 +1012,7 @@ const DiliAssessment = ({
                 </div>
               </div>
             ) : (
-              <div className="text-center text-[#a8a099] py-10">
+              <div className="text-center text-[#736b64] py-10">
                 Set Onset Date to view Timeline
               </div>
             )}
@@ -1304,7 +1036,17 @@ const DiliAssessment = ({
                 <div className="text-lg font-bold text-[#2d2926] print:text-black">
                   {analysisResult.type} Pattern
                 </div>
-                <div className="text-xs text-[#a8a099] print:hidden">
+                <div className="text-sm text-[#6b6360]">
+                  {analysisResult.type === 'Inconclusive'
+                    ? 'ต้องมี ALT และ ALP วันเดียวกันจึงจะแยก pattern ได้ ตอนนี้ใช้เกณฑ์ hepatocellular'
+                    : analysisResult.chol ? 'ใช้ RUCAM แบบ cholestatic / mixed (ติดตาม ALP)' : 'ใช้ RUCAM แบบ hepatocellular (ติดตาม ALT)'}
+                </div>
+                {analysisResult.type !== 'Inconclusive' && analysisResult.meetsThreshold === false && (
+                  <div className="text-sm font-semibold text-[#8c3322]">
+                    ค่า lab ยังไม่ถึงนิยาม liver injury ของ RUCAM (ALT ≥5×ULN หรือ ALP ≥2×ULN)
+                  </div>
+                )}
+                <div className="text-xs text-[#736b64] print:hidden">
                   Click to see calculation details
                 </div>
               </div>
@@ -1318,7 +1060,7 @@ const DiliAssessment = ({
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <p className="text-xs font-bold text-[#a8a099] print:text-black">
+                    <p className="text-xs font-bold text-[#736b64] print:text-black">
                       Formulas:
                     </p>
                     <p className="font-mono bg-[#faf9f7] p-1 print:bg-transparent">
@@ -1326,7 +1068,7 @@ const DiliAssessment = ({
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-[#a8a099] print:text-black">
+                    <p className="text-xs font-bold text-[#736b64] print:text-black">
                       Values:
                     </p>
                     <p>
@@ -1354,11 +1096,11 @@ const DiliAssessment = ({
                   total={calculateTotalRucam(rucamScores[key])}
                   result={interpretRucam(
                     calculateTotalRucam(rucamScores[key]),
-                    rucamScores[key]?.rechallenge,
                     analysisResult.groupedDrugs[key].isExcludedTime
                   )}
                   onScoreChange={handleRucamChange}
                   patientAge={patientData?.age}
+              chol={!!analysisResult.chol}
                 />
               ))}
             </div>
@@ -1369,7 +1111,6 @@ const DiliAssessment = ({
                   const group = analysisResult.groupedDrugs[key];
                   const result = interpretRucam(
                     total,
-                    rucamScores[key]?.rechallenge,
                     group.isExcludedTime
                   );
                   const isActive = activeTab === key;
@@ -1380,7 +1121,7 @@ const DiliAssessment = ({
                       className={`px-4 py-2 rounded-t-lg border-t border-x border-b-0 text-sm font-bold transition-all ${
                         isActive
                           ? 'bg-white border-[#d6d0c8] text-[#2d2926] -mb-[1px] z-10 shadow-[0_1px_4px_rgba(0,0,0,0.06)]'
-                          : 'bg-[#faf9f7] border-transparent text-[#a8a099] hover:bg-[#f4f2ee]'
+                          : 'bg-[#faf9f7] border-transparent text-[#736b64] hover:bg-[#f4f2ee]'
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -1403,11 +1144,11 @@ const DiliAssessment = ({
                   total={calculateTotalRucam(rucamScores[activeTab])}
                   result={interpretRucam(
                     calculateTotalRucam(rucamScores[activeTab]),
-                    rucamScores[activeTab]?.rechallenge,
                     analysisResult.groupedDrugs[activeTab].isExcludedTime
                   )}
                   onScoreChange={handleRucamChange}
                   patientAge={patientData?.age}
+              chol={!!analysisResult.chol}
                 />
               )}
             </div>
@@ -1418,4 +1159,4 @@ const DiliAssessment = ({
   );
 };
 
-export default DiliAssessment;
+export default DiliAssessment;

@@ -1,24 +1,25 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { aldenContinuedWithoutHarm, aldenOtherCause, aldenPresence, aldenTime, applyAuto, interpretAlden, setManual, sumScores } from '../lib/scoring';
 // --- 1. CONFIGURATION ---
 const aldenCriteria = {
   time: [
-    { value: 3, label: 'Suggestive (5 - 28 days)' },
-    { value: 2, label: 'Compatible (29 - 56 days)' },
-    { value: 1, label: 'Likely (1 - 4 days)' },
-    { value: -1, label: 'Unlikely (> 56 days)' },
-    { value: -3, label: 'Excluded (Start after Index Day)' },
+    { value: 3, label: 'Suggestive (5-28 วัน หรือ 1-4 วันถ้าเคยแพ้ยานี้)' },
+    { value: 2, label: 'Compatible (29-56 วัน)' },
+    { value: 1, label: 'Likely (1-4 วัน หรือ 5-56 วันถ้าเคยแพ้ยานี้)' },
+    { value: -1, label: 'Unlikely (>56 วัน)' },
+    { value: -3, label: 'Excluded (เริ่มยาวันเดียวกับหรือหลัง Index Day)' },
   ],
   presence: [
-    { value: 0, label: 'Definite (Present at onset)' },
-    { value: -1, label: 'Doubtful (Stopped > 5x T1/2)' },
-    { value: -3, label: 'Excluded (Stopped long ago)' },
+    { value: 0, label: 'Definite (ได้ยาถึง index day หรือหยุดไม่เกิน 5 t½)' },
+    { value: -1, label: 'Doubtful (หยุดเกิน 5 t½ แต่ไต/ตับผิดปกติ หรือมี DDI)' },
+    { value: -3, label: 'Excluded (หยุดเกิน 5 t½ ไม่มีไต/ตับผิดปกติหรือ DDI)' },
   ],
   prechallenge: [
-    { value: 4, label: 'Positive (SJS/TEN w/ same drug)' },
-    { value: 2, label: 'Positive (SJS/TEN w/ similar drug)' },
-    { value: 1, label: 'Positive (Other reaction)' },
+    { value: 4, label: 'เคยเป็น SJS/TEN จากยาเดียวกัน' },
+    { value: 2, label: 'เคยเป็น SJS/TEN จากยาคล้ายกัน หรือแพ้แบบอื่นจากยาเดียวกัน' },
+    { value: 1, label: 'เคยแพ้แบบอื่นจากยาคล้ายกัน' },
     { value: 0, label: 'Unknown / None' },
-    { value: -2, label: 'Negative (Used before/during w/o harm)' },
+    { value: -2, label: 'เคยได้ยานี้โดยไม่มีปฏิกิริยา (ก่อนหรือหลัง)' },
   ],
   dechallenge: [
     { value: 0, label: 'Neutral (Stopped/Unknown)' },
@@ -44,6 +45,10 @@ const HIGH_RISK_DRUGS = [
   'phenobarbital',
   'phenytoin',
   'sulfamethoxazole',
+  'trimoxazole',
+  'bactrim',
+  'tmp-smx',
+  'tmp/smx',
   'nevirapine',
   'oxicam',
   'tenoxicam',
@@ -66,8 +71,13 @@ const normalizeDate = (dateStr) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
+// วันหยุดยาของช่วงล่าสุดที่เริ่มก่อน index day
+const lastIntervalBefore = (intervals, index) =>
+  intervals.filter((i) => index && i.startDate < index).sort((a, b) => b.startDate.localeCompare(a.startDate))[0];
+const lastStopBefore = (intervals, index) => lastIntervalBefore(intervals, index)?.stopDate || '';
+
 // --- 2. SUB-COMPONENTS ---
-const AldenRow = ({ label, subLabel, value, onChange, optionsArr, isAutoCalc }) => {
+const AldenRow = ({ label, subLabel, value, onChange, optionsArr, isAutoCalc, isManual }) => {
   const safeValue = parseInt(value) ?? 0;
   const selectedLabel = optionsArr.find((o) => o.value === safeValue)?.label || '';
   const sc = safeValue > 0
@@ -80,10 +90,13 @@ const AldenRow = ({ label, subLabel, value, onChange, optionsArr, isAutoCalc }) 
     <tr className="border-b border-[#f4f2ee] last:border-0 hover:bg-[#faf9f7] transition-colors">
       <td className="py-3 pl-4 w-[36%] align-middle text-[#2d2926] text-sm print:py-1">
         <span className="font-semibold">{label}</span>
-        {isAutoCalc && (
+        {isManual && (
+          <span className="ml-1.5 text-[11px] font-semibold text-[#4a3ab8] bg-[#f0eeff] border border-[#cec8f6] px-1.5 rounded print:hidden">แก้เอง</span>
+        )}
+        {isAutoCalc && !isManual && (
           <span className="ml-1.5 text-[9px] font-semibold text-[#1a6b62] bg-[#e6f4f1] border border-[#b2ddd7] px-1.5 py-0.5 rounded uppercase tracking-wide">Auto</span>
         )}
-        {subLabel && <div className="text-[11px] text-[#a8a099] mt-0.5 font-normal">{subLabel}</div>}
+        {subLabel && <div className="text-[11px] text-[#736b64] mt-0.5 font-normal">{subLabel}</div>}
       </td>
       <td className="py-3 px-3 align-middle print:hidden">
         <select
@@ -116,39 +129,16 @@ const AldenCard = ({
   onScoreChange,
   indexDate,
 }) => {
-  const totalScore = Object.values(score).reduce(
-    (a, b) => a + (parseInt(b) || 0),
-    0
-  );
-  let result = {
-    text: 'Unlikely',
-    color: 'bg-[#a8a099]',
-    border: 'border-[#d6d0c8]',
+  const totalScore = sumScores(score);
+  const LEVEL = {
+    'Very Probable': ['bg-[#b83232]', 'border-[#b83232]'],
+    Probable: ['bg-orange-700', 'border-orange-700'],
+    Possible: ['bg-yellow-700', 'border-yellow-700'],
+    Unlikely: ['bg-[#6b6360]', 'border-[#d6d0c8]'],
+    'Very Unlikely': ['bg-[#2f6b45]', 'border-[#2f6b45]'],
   };
-  if (totalScore >= 6)
-    result = {
-      text: 'Very Probable',
-      color: 'bg-[#b83232]',
-      border: 'border-[#b83232]',
-    };
-  else if (totalScore >= 4)
-    result = {
-      text: 'Probable',
-      color: 'bg-[#fdf0ee]',
-      border: 'border-orange-500',
-    };
-  else if (totalScore >= 2)
-    result = {
-      text: 'Possible',
-      color: 'bg-yellow-500',
-      border: 'border-yellow-500',
-    };
-  else if (totalScore < 0)
-    result = {
-      text: 'Very Unlikely',
-      color: 'bg-[#2e9e5b]',
-      border: 'border-[#2e9e5b]',
-    };
+  const text = interpretAlden(totalScore);
+  const result = { text, color: LEVEL[text][0], border: LEVEL[text][1] };
 
   const dateRanges = groupedData.intervals
     .map(
@@ -175,7 +165,7 @@ const AldenCard = ({
         className={`${result.color} text-white px-6 py-4 flex justify-between items-center shadow-inner`}
       >
         <div>
-          <h3 className="text-2xl font-bold tracking-tight text-left capitalize">
+          <h3 className="text-2xl font-bold tracking-tight text-left capitalize" style={{ color: 'inherit' }}>
             {drugName}
           </h3>
           <div className="text-xs opacity-90 mt-1 font-mono">
@@ -200,14 +190,16 @@ const AldenCard = ({
               label="1. Time Lag"
               subLabel={`Index: ${indexDate || '?'}`}
               value={score.time}
+              isManual={!!score._manual?.time}
               onChange={(e) => onScoreChange(drugName, 'time', e.target.value)}
               optionsArr={aldenCriteria.time}
               isAutoCalc
             />
             <AldenRow
               label="2. Drug Presence"
-              subLabel="T1/2 & Kidney/Liver"
+              subLabel={aldenPresence(lastStopBefore(groupedData.intervals, indexDate), indexDate, groupedData.halfLife).text}
               value={score.presence}
+              isManual={!!score._manual?.presence}
               onChange={(e) =>
                 onScoreChange(drugName, 'presence', e.target.value)
               }
@@ -217,6 +209,7 @@ const AldenCard = ({
               label="3. Prechallenge/Rechallenge"
               subLabel="History of use"
               value={score.prechallenge}
+              isManual={!!score._manual?.prechallenge}
               onChange={(e) =>
                 onScoreChange(drugName, 'prechallenge', e.target.value)
               }
@@ -227,6 +220,7 @@ const AldenCard = ({
               label="4. Dechallenge"
               subLabel="Stopped drug?"
               value={score.dechallenge}
+              isManual={!!score._manual?.dechallenge}
               onChange={(e) =>
                 onScoreChange(drugName, 'dechallenge', e.target.value)
               }
@@ -236,6 +230,7 @@ const AldenCard = ({
               label="5. Notoriety"
               subLabel="EuroSCAR Data"
               value={score.notoriety}
+              isManual={!!score._manual?.notoriety}
               onChange={(e) =>
                 onScoreChange(drugName, 'notoriety', e.target.value)
               }
@@ -244,8 +239,9 @@ const AldenCard = ({
             />
             <AldenRow
               label="6. Other Cause"
-              subLabel="If other drug > 3"
+              subLabel="หัก 1 เมื่อมียาอื่นคะแนนสูงกว่าและ >3"
               value={score.otherCause}
+              isManual={!!score._manual?.otherCause}
               onChange={(e) =>
                 onScoreChange(drugName, 'otherCause', e.target.value)
               }
@@ -282,6 +278,7 @@ const SjsAssessment = (props) => {
     name: '',
     startDate: '',
     stopDate: '',
+    halfLife: '',
   });
   const [currentLog, setCurrentLog] = useState({
     date: '',
@@ -291,8 +288,7 @@ const SjsAssessment = (props) => {
     note: '',
   });
 
-  const [aldenScores, setAldenScores] = useState({});
-  const [timelineMeta, setTimelineMeta] = useState(null);
+  const [aldenScores, setAldenScores] = useState(props.initialScores || {});
   const [activeTab, setActiveTab] = useState(null);
   const [showResults, setShowResults] = useState(false);
 
@@ -302,7 +298,8 @@ const SjsAssessment = (props) => {
     drugList.forEach((d) => {
       const key = d.name.trim().toLowerCase();
       if (!groups[key])
-        groups[key] = { id: key, displayName: d.name, intervals: [] };
+        groups[key] = { id: key, displayName: d.name, intervals: [], halfLife: '' };
+      if (d.halfLife) groups[key].halfLife = d.halfLife;
       groups[key].intervals.push({
         startDate: d.startDate,
         stopDate: d.stopDate,
@@ -376,139 +373,31 @@ const SjsAssessment = (props) => {
   // --- ANALYSIS LOGIC ---
   const performAnalysis = () => {
     const newScores = {};
-    const tIndex = normalizeDate(indexDate);
-    const sortedLogs = [...symptomLogs].sort(
-      (a, b) => normalizeDate(a.date) - normalizeDate(b.date)
-    );
-
-    groupedDrugs.forEach((group) => {
-      const drugName = group.id;
-      let scores = {
-        time: 0,
-        presence: 0,
+    groupedDrugs.forEach((g) => {
+      const iv = lastIntervalBefore(g.intervals, indexDate);
+      const n = g.id;
+      newScores[n] = applyAuto(aldenScores[n], {
+        time: aldenTime(iv?.startDate, indexDate, aldenScores[n]?.prechallenge === 4),
+        presence: iv ? aldenPresence(iv.stopDate, indexDate, g.halfLife).score : 0,
         prechallenge: 0,
-        dechallenge: 0,
-        notoriety: 0,
+        dechallenge: aldenContinuedWithoutHarm(g.intervals, indexDate, symptomLogs) ? -2 : 0,
+        notoriety: HIGH_RISK_DRUGS.some((d) => n.includes(d)) ? 3 : COMMON_SAFE_DRUGS.some((d) => n.includes(d)) ? -1 : 0,
         otherCause: 0,
-      };
-
-      let relevantStart = null;
-      let relevantStop = null;
-
-      group.intervals.forEach((iv) => {
-        const tStart = normalizeDate(iv.startDate);
-        if (tStart <= tIndex) {
-          if (!relevantStart || tStart > relevantStart) {
-            relevantStart = tStart;
-            relevantStop = normalizeDate(iv.stopDate);
-          }
-        }
       });
-
-      if (tIndex && relevantStart) {
-        const diffDays = Math.ceil((tIndex - relevantStart) / 86400000);
-        if (diffDays < 0) scores.time = -3;
-        else if (diffDays >= 5 && diffDays <= 28) scores.time = 3;
-        else if (diffDays >= 29 && diffDays <= 56) scores.time = 2;
-        else if (diffDays >= 1 && diffDays <= 4) scores.time = 1;
-        else scores.time = -1;
-      } else {
-        scores.time = -3;
-      }
-
-      const lowerName = drugName;
-      if (HIGH_RISK_DRUGS.some((d) => lowerName.includes(d)))
-        scores.notoriety = 3;
-      else if (COMMON_SAFE_DRUGS.some((d) => lowerName.includes(d)))
-        scores.notoriety = -1;
-
-      if (relevantStop) {
-        if ((tIndex - relevantStop) / 86400000 > 5) scores.presence = -1;
-      }
-
-      let isRechallengedSafe = false;
-      const postOnsetIntervals = group.intervals.filter((iv) => {
-        const tStop = iv.stopDate ? normalizeDate(iv.stopDate) : Date.now();
-        return tStop > tIndex;
-      });
-
-      if (postOnsetIntervals.length > 0 && sortedLogs.length > 1) {
-        const logsAfterOnset = sortedLogs.filter(
-          (l) => normalizeDate(l.date) > tIndex
-        );
-        let improving = false;
-        let worsening = false;
-
-        for (let i = 1; i < logsAfterOnset.length; i++) {
-          const curr = logsAfterOnset[i];
-          const prev = logsAfterOnset[i - 1];
-          const tCurr = normalizeDate(curr.date);
-
-          const drugPresent = postOnsetIntervals.some((iv) => {
-            const tStart = normalizeDate(iv.startDate);
-            const tStop = iv.stopDate ? normalizeDate(iv.stopDate) : Date.now();
-            return tCurr >= tStart && tCurr <= tStop;
-          });
-
-          if (drugPresent) {
-            const bsaDown =
-              (parseFloat(curr.detachment) || 0) <=
-              (parseFloat(prev.detachment) || 0);
-            if (bsaDown) improving = true;
-            else worsening = true;
-          }
-        }
-        if (improving && !worsening) isRechallengedSafe = true;
-      }
-
-      if (isRechallengedSafe) scores.prechallenge = -2;
-      if (aldenScores[drugName])
-        scores = { ...scores, ...aldenScores[drugName] };
-      newScores[drugName] = scores;
     });
-
-    const intermediateScores = {};
-    Object.keys(newScores).forEach((id) => {
-      const s = newScores[id];
-      intermediateScores[id] =
-        s.time + s.presence + s.prechallenge + s.dechallenge + s.notoriety;
-    });
-    const strongSuspectIds = Object.keys(intermediateScores).filter(
-      (id) => intermediateScores[id] > 3
-    );
-    Object.keys(newScores).forEach((id) => {
-      if (!strongSuspectIds.includes(id) && strongSuspectIds.length > 0)
-        newScores[id].otherCause = -1;
-      else newScores[id].otherCause = 0;
-    });
-
-    // Set Meta just to trigger render
-    if (timelinePoints.length > 0) setTimelineMeta({ valid: true });
-
-    setAldenScores(newScores);
+    publish(aldenOtherCause(newScores));
     setShowResults(true);
     if (groupedDrugs.length > 0) setActiveTab(groupedDrugs[0].id);
-
-    const rankedDrugs = groupedDrugs
-      .map((g) => {
-        const s = newScores[g.id];
-        const total = Object.values(s).reduce(
-          (a, b) => a + (parseInt(b) || 0),
-          0
-        );
-        return { name: g.displayName, id: g.id, total };
-      })
-      .sort((a, b) => b.total - a.total);
-
-    if (props.onAnalysisComplete) {
-      props.onAnalysisComplete({
-        scores: newScores,
-        rankedDrugs: rankedDrugs,
-        type: 'sjs',
-      });
-    }
   };
 
+  const publish = (scores) => {
+    setAldenScores(scores);
+    props.onAnalysisComplete?.({
+      scores,
+      type: 'ALDEN',
+      rankedDrugs: groupedDrugs.map((g) => ({ name: g.displayName, id: g.id, total: sumScores(scores[g.id]) })).sort((a, b) => b.total - a.total),
+    });
+  };
   // สร้างตัวแปรเช็คว่าเคยโหลดครั้งแรกไปหรือยัง
   const isInitialLoad = useRef(true);
   const performAnalysisRef = useRef(performAnalysis);
@@ -521,24 +410,28 @@ const SjsAssessment = (props) => {
   //  IMPROVED: Trigger Analysis Automatically when Data is Ready
   useEffect(() => {
     // เช็คว่ามีข้อมูลยาและวันที่มาครบแล้ว และยังเป็นการโหลดครั้งแรกอยู่
-    if (isInitialLoad.current && drugList.length > 0 && indexDate) {
+    if (props.isSavedCase && isInitialLoad.current && drugList.length > 0 && indexDate) {
       performAnalysisRef.current();
       isInitialLoad.current = false; // ปิด flag เพื่อไม่ให้คำนวณอัตโนมัติเวลามีการแก้ไขข้อมูลทีหลัง
     }
-  }, [drugList, indexDate]);
+  }, [props.isSavedCase, drugList, indexDate]);
 
   // --- HANDLERS ---
-  const handleScoreChange = (drugId, criteria, val) =>
-    setAldenScores((prev) => ({
-      ...prev,
-      [drugId]: { ...prev[drugId], [criteria]: val },
-    }));
+  const handleScoreChange = (drugId, criteria, val) => {
+    let next = setManual(aldenScores[drugId], criteria, val);
+    if (criteria === 'prechallenge') { // ประวัติ SJS/TEN จากยาเดิมเปลี่ยนเกณฑ์ time lag
+      const iv = lastIntervalBefore(groupedDrugs.find((g) => g.id === drugId).intervals, indexDate);
+      next = applyAuto(next, { time: aldenTime(iv?.startDate, indexDate, next.prechallenge === 4) });
+    }
+    publish(aldenOtherCause({ ...aldenScores, [drugId]: next }));
+  };
+
   const handleAddDrug = () => {
     if (!currentDrug.name || !currentDrug.startDate)
       return alert('Need Name & Start Date');
     const newId = Date.now();
     setDrugList([...drugList, { ...currentDrug, id: newId }]);
-    setCurrentDrug({ name: '', startDate: '', stopDate: '' });
+    setCurrentDrug({ name: '', startDate: '', stopDate: '', halfLife: '' });
     setShowResults(false); // Reset results on edit
   };
   const handleDeleteDrug = (id) => {
@@ -566,13 +459,8 @@ const SjsAssessment = (props) => {
     setShowResults(false); // Reset results on edit
   };
 
-  const calculateTotal = (id) =>
-    aldenScores[id]
-      ? Object.values(aldenScores[id]).reduce(
-          (a, b) => a + (parseInt(b) || 0),
-          0
-        )
-      : 0;
+  const calculateTotal = (id) => sumScores(aldenScores[id]);
+
   const getSmartDateTicks = () => timelinePoints.map((ts) => new Date(ts));
 
   //  SMART STACKING (Waterfall Logic)
@@ -600,7 +488,7 @@ const SjsAssessment = (props) => {
   }, [symptomLogs, timelinePoints]);
 
   return (
-    <div className="w-full space-y-6 animate-fade-in font-[Inter,system-ui,sans-serif]">
+    <div className="w-full space-y-6 animate-fade-in font-[Inter,Sarabun,system-ui,sans-serif]">
       <style>{`
             @media print {
                 .print-color-exact {
@@ -645,7 +533,7 @@ const SjsAssessment = (props) => {
               />
               <div className="flex gap-3">
                 <div className="flex-1">
-                  <span className="text-xs font-bold text-[#a8a099] mb-1 block">
+                  <span className="text-xs font-bold text-[#736b64] mb-1 block">
                     Start
                   </span>
                   <input
@@ -661,7 +549,7 @@ const SjsAssessment = (props) => {
                   />
                 </div>
                 <div className="flex-1">
-                  <span className="text-xs font-bold text-[#a8a099] mb-1 block">
+                  <span className="text-xs font-bold text-[#736b64] mb-1 block">
                     Stop (Opt)
                   </span>
                   <input
@@ -677,6 +565,17 @@ const SjsAssessment = (props) => {
                   />
                 </div>
               </div>
+              <label className="block text-xs font-bold text-[#736b64]">
+                t½ (ชม.) ใส่เมื่อหยุดยาก่อน Index Day
+                <input
+                  type="number"
+                  min="0"
+                  className="w-full border p-2 rounded text-sm mt-1"
+                  placeholder="เช่น 30"
+                  value={currentDrug.halfLife}
+                  onChange={(e) => setCurrentDrug({ ...currentDrug, halfLife: e.target.value })}
+                />
+              </label>
               <button
                 onClick={handleAddDrug}
                 className="w-full bg-[#1a6b62] hover:bg-[#145a52] text-white font-[500] py-2.5 rounded-[8px] transition"
@@ -700,7 +599,7 @@ const SjsAssessment = (props) => {
                             month: 'short',
                           })}
                         </span>
-                        <span className="text-[#a8a099]">→</span>
+                        <span className="text-[#736b64]">→</span>
                         <span>
                           {d.stopDate
                             ? new Date(d.stopDate).toLocaleDateString('en-GB', {
@@ -730,7 +629,7 @@ const SjsAssessment = (props) => {
             <div className="space-y-4 flex-grow">
               <div className="flex gap-3">
                 <div className="flex-1">
-                  <span className="text-xs font-bold text-[#a8a099] block mb-1">
+                  <span className="text-xs font-bold text-[#736b64] block mb-1">
                     Date
                   </span>
                   <input
@@ -743,7 +642,7 @@ const SjsAssessment = (props) => {
                   />
                 </div>
                 <div className="w-1/3">
-                  <span className="text-xs font-bold text-[#a8a099] block mb-1">
+                  <span className="text-xs font-bold text-[#736b64] block mb-1">
                     % Detachment
                   </span>
                   <input
@@ -762,7 +661,7 @@ const SjsAssessment = (props) => {
               </div>
               <div className="grid grid-cols-2 gap-4 bg-[#faf9f7] p-3 rounded-[8px] border border-[#f4f2ee]">
                 <div>
-                  <span className="text-xs font-bold text-[#a8a099] block mb-1">
+                  <span className="text-xs font-bold text-[#736b64] block mb-1">
                     Max Temp (°C)
                   </span>
                   <input
@@ -781,7 +680,7 @@ const SjsAssessment = (props) => {
                 </div>
                 {/*  BEAUTIFUL CHECKBOX LAYOUT */}
                 <div>
-                  <span className="text-xs font-bold text-[#a8a099] block mb-1">
+                  <span className="text-xs font-bold text-[#736b64] block mb-1">
                     Mucosal Sites
                   </span>
                   <div className="flex gap-2 justify-between pt-2">
@@ -820,7 +719,7 @@ const SjsAssessment = (props) => {
                             />
                           </svg>
                         </div>
-                        <span className="text-[10px] font-bold text-[#a8a099] mt-1 group-hover:text-purple-600 peer-checked:text-purple-600 transition-colors">
+                        <span className="text-[10px] font-bold text-[#736b64] mt-1 group-hover:text-purple-600 peer-checked:text-purple-600 transition-colors">
                           {site}
                         </span>
                       </label>
@@ -846,7 +745,7 @@ const SjsAssessment = (props) => {
             <div className="mt-4 max-h-48 overflow-y-auto space-y-2 pr-1">
               {symptomLogs.map((l) => {
                 const activeSites = Object.entries(l.mucositis)
-                  .filter(([k, v]) => v)
+                  .filter((x) => x[1])
                   .map(([k]) => k.charAt(0).toUpperCase() + k.slice(1));
                 return (
                   <div
@@ -896,7 +795,7 @@ const SjsAssessment = (props) => {
           disabled={!indexDate || drugList.length === 0}
           className={`w-full mt-6 text-white text-base py-3.5 rounded-[8px] font-[500] transition flex justify-center items-center ${
             !indexDate || drugList.length === 0
-              ? 'bg-[#d6d0c8] cursor-not-allowed text-[#a8a099]'
+              ? 'bg-[#d6d0c8] cursor-not-allowed text-[#736b64]'
               : 'bg-[#1a6b62] hover:bg-[#145a52]'
           }`}
         >
@@ -1124,7 +1023,7 @@ const SjsAssessment = (props) => {
                   {getSmartDateTicks().map((date, i) => (
                     <div
                       key={i}
-                      className="absolute top-0 text-[10px] text-[#a8a099] font-medium -translate-x-1/2 whitespace-nowrap origin-top"
+                      className="absolute top-0 text-[10px] text-[#736b64] font-medium -translate-x-1/2 whitespace-nowrap origin-top"
                       style={{ left: `${getTimelinePos(date.getTime())}%` }}
                     >
                       {date.toLocaleDateString('en-GB', {
@@ -1145,7 +1044,7 @@ const SjsAssessment = (props) => {
               <h3 className="text-xl font-bold text-[#2d2926]">
                 Assessment Results
               </h3>
-              <span className="text-xs text-[#a8a099] print:hidden bg-[#f4f2ee] px-2 py-1 rounded">
+              <span className="text-xs text-[#736b64] print:hidden bg-[#f4f2ee] px-2 py-1 rounded">
                 Auto-calculated
               </span>
             </div>
@@ -1157,7 +1056,7 @@ const SjsAssessment = (props) => {
                   className={`px-4 py-3 rounded-t-lg text-sm font-bold border-t border-x transition-all relative top-[1px] capitalize ${
                     activeTab === g.id
                       ? 'bg-white border-[#d6d0c8] border-b-white text-[#2d2926] shadow-[0_1px_4px_rgba(0,0,0,0.05)] z-10'
-                      : 'bg-[#faf9f7] border-transparent text-[#a8a099] hover:bg-[#f4f2ee]'
+                      : 'bg-[#faf9f7] border-transparent text-[#736b64] hover:bg-[#f4f2ee]'
                   }`}
                 >
                   {/*  Modified: Show Score in Tab */}

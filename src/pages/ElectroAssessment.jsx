@@ -1,18 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { NaranjoCard } from '../components/Naranjo';
+import { applyAuto, naranjoFromLabs, setManual, sumScores } from '../lib/scoring';
 
 // --- 1. CONFIGURATION & REFERENCE RANGES ---
-const QUESTIONS = [
-    { id: 1, text: "1. มีรายงานสรุปเกี่ยวกับปฏิกิริยานี้มาก่อนหรือไม่?", scores: [1, 0, 0], required: true },
-    { id: 2, text: "2. อาการไม่พึงประสงค์เกิดขึ้นหลังจากได้รับยาที่สงสัยหรือไม่?", scores: [2, -1, 0], auto: true },
-    { id: 3, text: "3. อาการไม่พึงประสงค์เมื่อหยุดยาหรือไม่ (Dechallenge)?", scores: [1, 0, 0], auto: true },
-    { id: 4, text: "4. อาการไม่พึงประสงค์กลับมาเป็นซ้ำเมื่อได้รับยาอีกครั้งหรือไม่ (Rechallenge)?", scores: [2, -1, 0], auto: true },
-    { id: 5, text: "5. มีสาเหตุอื่น (นอกจากยา) ที่ทำให้เกิดปฏิกิริยานี้ได้หรือไม่?", scores: [-1, 2, 0], required: true },
-    { id: 6, text: "6. ปฏิกิริยากลับมาเป็นซ้ำเมื่อได้รับยาหลอก (Placebo) หรือไม่?", scores: [-1, 1, 0], auto: true },
-    { id: 7, text: "7. ตรวจพบยาในเลือด (หรือของเหลวอื่น) ในระดับที่เป็นพิษหรือไม่?", scores: [1, 0, 0], auto: true },
-    { id: 8, text: "8. ปฏิกิริยารุนแรงขึ้นเมื่อเพิ่มขนาดยา หรือลดลงเมื่อลดขนาดยาหรือไม่?", scores: [1, 0, 0], auto: true },
-    { id: 9, text: "9. ผู้ป่วยเคยมีปฏิกิริยาคล้ายกันกับยาเดิมหรือยาที่คล้ายกันมาก่อนหรือไม่?", scores: [1, 0, 0], required: true },
-    { id: 10, text: "10. อาการไม่พึงประสงค์ได้รับการยืนยันด้วยหลักฐานเชิงประจักษ์หรือไม่?", scores: [1, 0, 0], required: true }
-];
+
 
 // ✅ Reference Ranges (Adult)
 const LAB_CONFIG = {
@@ -32,10 +23,10 @@ const formatFullDate = (d) => new Date(d).toLocaleDateString('th-TH', {day: 'num
 // Function to check lab value against reference (Return deviation info)
 const analyzeLabValue = (type, value) => {
     const conf = LAB_CONFIG[type];
-    if (!conf || !value || value === "") return { status: 'Unknown', deviation: 0, text: '-', color: 'text-[#a8a099]', bg: 'bg-[#faf9f7]', border: 'border-[#ebe8e2]' };
+    if (!conf || !value || value === "") return { status: 'Unknown', deviation: 0, text: '-', color: 'text-[#736b64]', bg: 'bg-[#faf9f7]', border: 'border-[#ebe8e2]' };
     
     const num = parseFloat(value);
-    if (isNaN(num)) return { status: 'Unknown', deviation: 0, text: '-', color: 'text-[#a8a099]', bg: 'bg-[#faf9f7]', border: 'border-[#ebe8e2]' };
+    if (isNaN(num)) return { status: 'Unknown', deviation: 0, text: '-', color: 'text-[#736b64]', bg: 'bg-[#faf9f7]', border: 'border-[#ebe8e2]' };
 
     // Deviation: ยิ่งมากยิ่งผิดปกติ (0 = ปกติ)
     if (num < conf.min) {
@@ -68,186 +59,18 @@ const analyzeLabValue = (type, value) => {
     };
 };
 
-// --- CORE LOGIC (AUTOMATED SCORE CALCULATION) ---
+// --- CORE LOGIC (สูตรอยู่ใน lib/scoring.js) ---
 const calculateScores = (drugs, labs, onset, currentScores) => {
-    const newScores = { ...currentScores };
     const groups = {};
-    drugs.forEach(d => {
-        const k = d.name.trim().toLowerCase();
-        if(!groups[k]) groups[k] = { key: k, periods: [] };
-        groups[k].periods.push(d);
+    drugs.forEach(d => { const k = d.name.trim().toLowerCase(); (groups[k] = groups[k] || []).push(d); });
+    const out = { ...currentScores };
+    Object.entries(groups).forEach(([k, periods]) => {
+        out[k] = applyAuto(out[k], naranjoFromLabs(periods, labs, onset, analyzeLabValue));
     });
-
-    Object.values(groups).forEach(g => {
-        g.periods.sort((a,b)=>new Date(a.startDate)-new Date(b.startDate));
-        const start = new Date(g.periods[0].startDate);
-        const on = new Date(onset);
-        const existing = newScores[g.key] || {};
-        
-        let s2=0, s3=0, s4=0;
-
-        // Q2: Onset
-        if(onset && g.periods[0].startDate) {
-            s2 = start.getTime() <= on.getTime() ? 2 : -1;
-        }
-        
-        // --- 🧠 AUTOMATED LOGIC FROM LAB VALUES ---
-        
-        // 1. หาว่า "ปัญหาหลัก" คืออะไร (Electrolyte ตัวไหนที่ผิดปกติช่วงได้รับยา)
-        const drugPeriodLabs = labs.filter(l => {
-            const lDate = new Date(l.date).getTime();
-            const pStart = new Date(g.periods[0].startDate).getTime();
-            const pEnd = g.periods[g.periods.length-1].stopDate ? new Date(g.periods[g.periods.length-1].stopDate).getTime() : new Date().getTime();
-            return lDate >= pStart && lDate <= pEnd;
-        });
-
-        // หา Max Deviation ของแต่ละ Type ในช่วงได้รับยา
-        const maxDeviations = {};
-        drugPeriodLabs.forEach(l => {
-            const analysis = analyzeLabValue(l.type, l.value);
-            if (analysis.status !== 'Normal') {
-                if (!maxDeviations[l.type] || analysis.deviation > maxDeviations[l.type]) {
-                    maxDeviations[l.type] = analysis.deviation;
-                }
-            }
-        });
-
-        // Q3: Dechallenge (หยุดยาแล้วไหม?)
-        const stoppedPeriods = g.periods.filter(p => p.stopDate);
-        if (stoppedPeriods.length > 0) {
-            const lastStopDate = new Date(stoppedPeriods[stoppedPeriods.length-1].stopDate).getTime();
-            const afterLabs = labs.filter(l => new Date(l.date).getTime() > lastStopDate);
-            
-            let improved = false;
-            // เช็ค Lab ทุกตัวที่มีปัญหา
-            Object.keys(maxDeviations).forEach(type => {
-                const maxDev = maxDeviations[type];
-                // ดูว่ามีค่า Lab หลังหยุดยาที่ Deviation น้อยลงกว่าตอนเป็นหนักๆ ไหม
-                const improvedLab = afterLabs.find(l => {
-                    if (l.type !== type) return false;
-                    const ans = analyzeLabValue(l.type, l.value);
-                    // คือ กลับมา Normal (dev=0) หรือ Deviation ลดลงอย่างชัดเจน (เช่น ลดลงครึ่งนึง)
-                    return ans.status === 'Normal' || ans.deviation < (maxDev * 0.5); 
-                });
-                if (improvedLab) improved = true;
-            });
-            if (improved) s3 = 1;
-        }
-
-        // Q4: Rechallenge (ได้รับยาซ้ำแล้วไหม?)
-        if (g.periods.length > 1) {
-            let recurred = false;
-            // วนดูการเริ่มยาครั้งที่ 2, 3...
-            for (let i = 1; i < g.periods.length; i++) {
-                const period = g.periods[i];
-                const pStart = new Date(period.startDate).getTime();
-                const pEnd = period.stopDate ? new Date(period.stopDate).getTime() : new Date().getTime();
-                
-                // หา Lab ในช่วง Period นี้
-                const reLabs = labs.filter(l => {
-                    const t = new Date(l.date).getTime();
-                    return t >= pStart && t <= pEnd;
-                });
-
-                // ดูว่ามันไหม (Deviation สูงขึ้น หรือ กลับมา High/Low)
-                reLabs.forEach(l => {
-                    const ans = analyzeLabValue(l.type, l.value);
-                    if (ans.status !== 'Normal') {
-                        // ถ้ามีความผิดปกติเกิดขึ้นในช่วงนี้ ถือว่า Positive Rechallenge
-                        recurred = true;
-                    }
-                });
-            }
-            
-            if (recurred) s4 = 2;
-            else {
-                 // เช็คว่ามี Lab ตรวจในช่วงนี้ไหม ถ้ามีตรวจแล้วไม่เจอผิดปกติ ให้ -1
-                 let hasLabCheck = false;
-                 for (let i = 1; i < g.periods.length; i++) {
-                    const period = g.periods[i];
-                    const pStart = new Date(period.startDate).getTime();
-                    const pEnd = period.stopDate ? new Date(period.stopDate).getTime() : new Date().getTime();
-                    if (labs.some(l => {const t=new Date(l.date).getTime(); return t>=pStart && t<=pEnd;})) hasLabCheck = true;
-                 }
-                 if (hasLabCheck) s4 = -1;
-            }
-        }
-
-        newScores[g.key] = { 
-            ...existing, 
-            2: s2, 3: s3, 4: s4,
-            6: existing[6] || 0, 7: existing[7] || 0, 8: existing[8] || 0 
-        };
-    });
-    return newScores;
+    return out;
 };
 
 // --- UI COMPONENTS ---
-const NaranjoRow = ({ q, value, onChange }) => {
-    const n = parseInt(value) || 0;
-    const sc = n > 0
-        ? { text: '#1a6b62', bg: '#e6f4f1', border: '#b2ddd7' }
-        : n < 0
-        ? { text: '#8c3322', bg: '#fdf0ee', border: '#f5b8b8' }
-        : { text: '#a8a099', bg: '#f4f2ee', border: '#ebe8e2' };
-
-    return (
-        <tr className={`border-b border-[#f4f2ee] last:border-0 print:border-[#d6d0c8] ${q.required ? 'bg-[#fef9f5] print:bg-transparent' : ''}`}>
-            <td className="py-3 pl-4 align-middle text-left print:py-1">
-                <div className="font-medium text-[#2d2926] text-sm leading-snug print:text-[11px] print:leading-tight">{q.text}</div>
-                <div className="flex gap-2 mt-1">
-                    {q.auto && <span className="text-[9px] font-semibold text-[#1a6b62] bg-[#e6f4f1] border border-[#b2ddd7] px-1.5 py-0.5 rounded uppercase tracking-wide print:hidden">Auto</span>}
-                    {q.required && <span className="text-[9px] font-semibold text-[#c4620a] bg-[#fff0e4] border border-[#f5cfa8] px-1.5 py-0.5 rounded uppercase tracking-wide print:hidden">Required</span>}
-                </div>
-            </td>
-            <td className="py-3 px-3 align-middle w-[38%] print:hidden">
-                <select
-                    className="w-full text-sm text-[#2d2926] bg-white border border-[#d6d0c8] rounded-[6px] px-2 py-1.5 focus:outline-none focus:border-[#2a9d8f] cursor-pointer"
-                    value={value || 0} onChange={onChange}
-                >
-                    <option value={0}>Unknown — 0</option>
-                    <option value={q.scores[0]}>Yes — {q.scores[0] > 0 ? `+${q.scores[0]}` : q.scores[0]}</option>
-                    <option value={q.scores[1]}>No — {q.scores[1]}</option>
-                </select>
-            </td>
-            <td className="py-3 pr-4 w-[10%] align-middle text-center print:hidden">
-                <span className="inline-flex items-center justify-center min-w-[32px] px-1.5 py-1 rounded-[5px] text-xs font-bold border"
-                    style={{ color: sc.text, background: sc.bg, borderColor: sc.border }}>
-                    {n > 0 ? `+${n}` : n}
-                </span>
-            </td>
-            <td className="hidden print:table-cell py-1 pr-4 text-right text-[10px] text-[#2d2926]">
-                {n > 0 ? `+${n}` : n}
-            </td>
-        </tr>
-    );
-};
-
-const NaranjoCard = ({ group, scoreMap, total, onScoreChange }) => {
-    let interp = 'Doubtful'; let color = 'bg-[#6b6360]'; let border = 'border-[#6b6360]';
-    const isExcluded = scoreMap && scoreMap[4] === -1;
-
-    if (isExcluded) {
-        interp = 'EXCLUDED'; color = 'bg-[#a8a099]'; border = 'border-[#d6d0c8]';
-    } else {
-        if (total >= 9) { interp = 'Definite'; color = 'bg-indigo-900'; border = 'border-indigo-900'; } 
-        else if (total >= 5) { interp = 'Probable'; color = 'bg-[#2a9d8f]'; border = 'border-[#2a9d8f]'; }
-        else if (total >= 1) { interp = 'Possible'; color = 'bg-sky-500'; border = 'border-sky-500'; }
-    }
-
-    return (
-        <div className={`print-section border-2 ${border} rounded-[10px] overflow-hidden bg-white mb-4 break-inside-avoid print:mb-3`}>
-            <div className={`${color} text-white px-4 py-2 flex justify-between items-center print:text-black print:border-b-2 print:border-black print:py-1`} style={{WebkitPrintColorAdjust: 'exact'}}>
-                <div><h3 className="text-base font-bold print:text-sm">{group.name}</h3><div className="text-xs opacity-90 mt-1"><span className="bg-white/20 px-2 py-0.5 rounded border border-white/20 print:border-black print:text-black">Start: {group.periods[0]?.startDate || '-'}</span></div></div>
-                <div className="text-right"><div className="text-2xl font-bold print:text-xl">{total}</div><div className="text-sm font-bold uppercase bg-black/20 px-2 py-1 rounded inline-block mt-1 print:bg-transparent print:border print:border-black">{interp}</div></div>
-            </div>
-            <div className="bg-white p-1 print:p-0">
-                <table className="w-full table-fixed border-collapse"><tbody>{QUESTIONS.map(q => (<NaranjoRow key={q.id} q={q} value={(scoreMap || {})[q.id] || 0} onChange={(e) => onScoreChange(group.key, q.id, e.target.value)}/>))}</tbody></table>
-            </div>
-        </div>
-    );
-};
-
 // --- MAIN COMPONENT ---
 const ElectroAssessment = (props) => {
     const [drugs, setDrugs] = useState([]);
@@ -277,9 +100,9 @@ const ElectroAssessment = (props) => {
 
         setDrugs(initDrugs); setLabs(initLabs); setOnset(initOnset); setScores(initScores); setNote(initNote); 
 
-        if (!hasAutoAnalyzed && initDrugs.length > 0) {
+        if (!hasAutoAnalyzed && props.isSavedCase && initDrugs.length > 0) {
             const newScores = calculateScores(initDrugs, initLabs, initOnset, initScores);
-            setScores(newScores);
+            setScores(newScores); props.setNaranjoScores?.(newScores);
             setIsAnalyzed(true);
             setHasAutoAnalyzed(true);
             if (!activeTab && initDrugs.length > 0) setActiveTab(initDrugs[0].name.trim().toLowerCase());
@@ -299,7 +122,7 @@ const ElectroAssessment = (props) => {
                 const k = obj.name.trim().toLowerCase();
                 if(!groups[k]) groups[k] = { name: obj.name, key: k, total: 0 };
                 const sc = s[k] || {};
-                groups[k].total = Object.values(sc).reduce((a,b)=>a+(parseInt(b)||0),0);
+                groups[k].total = sumScores(sc);
             });
             const ranked = Object.values(groups).sort((a,b)=>b.total-a.total);
             props.onAnalysisComplete({
@@ -346,7 +169,7 @@ const ElectroAssessment = (props) => {
 
     const removeLab = (id) => { const n=labs.filter(l=>l.id!==id); syncToParent(undefined,n,undefined,undefined); setIsAnalyzed(false); };
 
-    const changeScore = (k,q,v) => { const n={...scores, [k]:{...(scores[k]||{}), [q]:parseInt(v)}}; syncToParent(undefined,undefined,undefined,n); };
+    const changeScore = (k,q,v) => { const n={...scores, [k]: setManual(scores[k], q, v)}; syncToParent(undefined,undefined,undefined,n); };
     const handleNoteChange = (e) => { const val = e.target.value; setNote(val); if(props.setPharmacistNote) props.setPharmacistNote(val); };
 
     // Timeline Data
@@ -406,15 +229,15 @@ const ElectroAssessment = (props) => {
                         <div className="bg-[#faf9f7] p-3 rounded-[8px] border border-[#ebe8e2] print:bg-transparent print:border-black">
                             <div className="flex flex-wrap gap-2 mb-2 print:hidden">
                                 <input className="flex-1 min-w-[140px] border border-[#d6d0c8] rounded-[6px] px-2 py-1.5 text-sm focus:outline-none focus:border-[#2a9d8f]" placeholder="Drug Name" value={currentDrug.name} onChange={e=>setCurrentDrug({...currentDrug,name:e.target.value})}/>
-                                <div className="min-w-[120px] flex-1"><label className="text-[10px] font-bold text-[#a8a099] block mb-1">Start</label><input type="date" className="border rounded w-full px-1 py-1 text-sm" value={currentDrug.startDate} onChange={e=>setCurrentDrug({...currentDrug,startDate:e.target.value})}/></div>
-                                <div className="min-w-[120px] flex-1"><label className="text-[10px] font-bold text-[#a8a099] block mb-1">Stop</label><input type="date" className="border rounded w-full px-1 py-1 text-sm" value={currentDrug.stopDate} onChange={e=>setCurrentDrug({...currentDrug,stopDate:e.target.value})}/></div>
+                                <div className="min-w-[120px] flex-1"><label className="text-[10px] font-bold text-[#736b64] block mb-1">Start</label><input type="date" className="border rounded w-full px-1 py-1 text-sm" value={currentDrug.startDate} onChange={e=>setCurrentDrug({...currentDrug,startDate:e.target.value})}/></div>
+                                <div className="min-w-[120px] flex-1"><label className="text-[10px] font-bold text-[#736b64] block mb-1">Stop</label><input type="date" className="border rounded w-full px-1 py-1 text-sm" value={currentDrug.stopDate} onChange={e=>setCurrentDrug({...currentDrug,stopDate:e.target.value})}/></div>
                             <button onClick={addDrug} className="bg-white text-[#2a9d8f] border border-[#b2ddd7] rounded-[6px] font-[500] px-3 h-8 flex items-center justify-center self-end">+</button>
                             </div>
                             <div className="space-y-1">
                                 {drugs.map(d=>(
                                     <div key={d.id} className="flex justify-between items-center bg-white border px-2 py-1 rounded text-xs print:border-black print:bg-transparent">
                                         <span className="font-bold w-1/3 truncate">{d.name}</span>
-                                        <span className="text-[#a8a099] print:text-black">{formatDate(d.startDate)} - {d.stopDate?formatDate(d.stopDate):'Ongoing'}</span>
+                                        <span className="text-[#736b64] print:text-black">{formatDate(d.startDate)} - {d.stopDate?formatDate(d.stopDate):'Ongoing'}</span>
                                         <button onClick={()=>removeDrug(d.id)} className="text-[#e07060] font-bold px-2 print:hidden">×</button>
                                     </div>
                                 ))}
@@ -443,7 +266,7 @@ const ElectroAssessment = (props) => {
                                         <div key={key} className={`flex flex-col p-2 rounded border ${val ? `${analysis.border} ${analysis.bg}` : 'border-[#ebe8e2] bg-white'}`}>
                                             <div className="flex justify-between items-center mb-1">
                                                 <label className="text-[10px] font-bold text-[#6b6360]">{key}</label>
-                                                <span className="text-[9px] text-[#a8a099]">({conf.min}-{conf.max})</span>
+                                                <span className="text-[9px] text-[#736b64]">({conf.min}-{conf.max})</span>
                                             </div>
                                             <div className="flex items-center gap-2">
                                                 <input 
@@ -453,7 +276,7 @@ const ElectroAssessment = (props) => {
                                                     value={val}
                                                     onChange={e => setBatchValues({...batchValues, [key]: e.target.value})}
                                                 />
-                                                <span className="text-[10px] text-[#a8a099] w-8">{conf.unit.split('/')[0]}</span>
+                                                <span className="text-[10px] text-[#736b64] w-8">{conf.unit.split('/')[0]}</span>
                                             </div>
                                         </div>
                                     )
@@ -468,7 +291,7 @@ const ElectroAssessment = (props) => {
                         {/* Lab History Table */}
                         <div className="max-h-60 overflow-y-auto print:max-h-none bg-white rounded border border-[#ebe8e2]">
                             <table className="w-full text-xs text-left">
-                                <thead className="bg-[#faf9f7] text-[#a8a099] font-bold sticky top-0">
+                                <thead className="bg-[#faf9f7] text-[#736b64] font-bold sticky top-0">
                                     <tr>
                                         <th className="p-2 border-b">Date</th>
                                         <th className="p-2 border-b">Values Recorded</th>
@@ -520,7 +343,7 @@ const ElectroAssessment = (props) => {
             {isAnalyzed && timelineData && (
                 <div className="animate-fade-in space-y-8">
                     <div className="bg-white rounded-[10px] border border-[#ebe8e2] shadow-[0_1px_4px_rgba(0,0,0,0.05)] p-6 overflow-hidden break-inside-avoid page-break-inside-avoid print:border-black print:shadow-none relative flex flex-col">
-                        <div className="text-xs font-bold text-[#a8a099] uppercase mb-4 tracking-wider flex items-center gap-2 print:text-black"><span className="w-2 h-4 bg-indigo-500 rounded-sm print:bg-black"></span> Timeline Visualization</div>
+                        <div className="text-xs font-bold text-[#736b64] uppercase mb-4 tracking-wider flex items-center gap-2 print:text-black"><span className="w-2 h-4 bg-indigo-500 rounded-sm print:bg-black"></span> Timeline Visualization</div>
                         <div className="relative w-full pb-8 mt-8">
                             {/* Grid Lines */}
                             <div className="absolute inset-0 pl-[150px] pointer-events-none">
@@ -529,7 +352,7 @@ const ElectroAssessment = (props) => {
                                         const pct = (i / (timelineData.totalPoints > 1 ? timelineData.totalPoints - 1 : 1)) * 100;
                                         return (
                                             <div key={i} className="absolute top-0 bottom-0 border-l border-[#f4f2ee] print:border-[#d6d0c8]" style={{left:`${pct}%`}}>
-                                                <div className="absolute -bottom-6 -translate-x-1/2 text-[9px] text-[#a8a099] print:text-black whitespace-nowrap">{formatFullDate(new Date(t))}</div>
+                                                <div className="absolute -bottom-6 -translate-x-1/2 text-[9px] text-[#736b64] print:text-black whitespace-nowrap">{formatFullDate(new Date(t))}</div>
                                             </div>
                                         )
                                     })}
@@ -539,7 +362,7 @@ const ElectroAssessment = (props) => {
                             {/* (1) DRUG SECTION */}
                             <div className="relative z-10 border-b border-[#f4f2ee] pb-4 mb-4">
                                 <div className="flex h-6 items-end pb-1">
-                                    <div className="w-[150px] shrink-0 font-bold text-xs text-right pr-4 text-[#a8a099] print:text-black">DRUG</div>
+                                    <div className="w-[150px] shrink-0 font-bold text-xs text-right pr-4 text-[#736b64] print:text-black">DRUG</div>
                                     <div className="flex-1"></div>
                                 </div>
                                 
@@ -578,7 +401,7 @@ const ElectroAssessment = (props) => {
                             {/* (2) LAB VALUES SECTION (Stacking Logic without Dots) */}
                             <div className="relative z-10">
                                 <div className="flex h-6 items-end pb-1">
-                                    <div className="w-[150px] shrink-0 pr-4 text-right text-[10px] text-[#a8a099] print:text-black font-bold">LAB VALUES</div>
+                                    <div className="w-[150px] shrink-0 pr-4 text-right text-[10px] text-[#736b64] print:text-black font-bold">LAB VALUES</div>
                                     <div className="flex-1"></div>
                                 </div>
                                 <div className="flex items-center mt-12 h-16">
@@ -616,20 +439,20 @@ const ElectroAssessment = (props) => {
                     {/* SCORES */}
                     <div className="print:break-before-auto">
                         <div className="flex flex-wrap gap-2 mb-4 border-b pb-1 print:hidden">{uniqueDrugs.map(d=>{
-                            const k = d.name.trim().toLowerCase(); const total=Object.values(scores[k]||{}).reduce((a,b)=>a+(parseInt(b)||0),0);
-                            return <button key={d.id} onClick={()=>setActiveTab(k)} className={`px-4 py-2 rounded-t-lg border-t border-x border-b-0 text-sm font-bold ${activeTab===k?'bg-white text-indigo-600 -mb-px z-10':'bg-[#faf9f7] text-[#a8a099]'}`}>{d.name} ({total})</button>
+                            const k = d.name.trim().toLowerCase(); const total=sumScores(scores[k]||{});
+                            return <button key={d.id} onClick={()=>setActiveTab(k)} className={`px-4 py-2 rounded-t-lg border-t border-x border-b-0 text-sm font-bold ${activeTab===k?'bg-white text-indigo-600 -mb-px z-10':'bg-[#faf9f7] text-[#736b64]'}`}>{d.name} ({total})</button>
                         })}</div>
                         <div className="hidden print:block space-y-4">
                             {uniqueDrugs.map(d => {
                                 const k = d.name.trim().toLowerCase();
                                 const grp = {name: d.name, key: k, periods: drugs.filter(x=>x.name.trim().toLowerCase()===k)};
-                                const tot = Object.values(scores[k]||{}).reduce((a,b)=>a+(parseInt(b)||0),0);
+                                const tot = sumScores(scores[k]||{});
                                 return <div key={k} style={{ pageBreakBefore: 'always' }} className="break-inside-avoid"><NaranjoCard key={k} group={grp} scoreMap={scores[k]} total={tot} onScoreChange={()=>{}} /></div>
                             })}
                         </div>
                         <div className="print:hidden">
                             {activeTab && (
-                                <NaranjoCard group={{name: uniqueDrugs.find(d=>d.name.trim().toLowerCase()===activeTab)?.name, key:activeTab, periods:drugs.filter(d=>d.name.trim().toLowerCase()===activeTab)}} scoreMap={scores[activeTab]||{}} total={Object.values(scores[activeTab]||{}).reduce((a,b)=>a+(parseInt(b)||0),0)} onScoreChange={changeScore}/>
+                                <NaranjoCard group={{name: uniqueDrugs.find(d=>d.name.trim().toLowerCase()===activeTab)?.name, key:activeTab, periods:drugs.filter(d=>d.name.trim().toLowerCase()===activeTab)}} scoreMap={scores[activeTab]||{}} total={sumScores(scores[activeTab]||{})} onScoreChange={changeScore}/>
                             )}
                         </div>
                     </div>
@@ -639,4 +462,4 @@ const ElectroAssessment = (props) => {
     );
 };
 
-export default ElectroAssessment;
+export default ElectroAssessment;
