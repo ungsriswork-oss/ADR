@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { dayDiff, interpretSams } from '../lib/scoring';
 import { 
   Calendar, 
   Activity, 
@@ -36,7 +37,7 @@ const samsCriteria = {
     }
 };
 
-const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
+const SamsAssessment = ({ onAnalysisComplete, savedResult }) => {
     // --- STATE: Clinical Data ---
     const [clinicalData, setClinicalData] = useState({
         suspectedDrug: '',
@@ -46,75 +47,37 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
         improvementDate: '',
         hasRechallenge: true,  // show by default — user can ignore if N/A
         restartDate: '',
-        recurrenceDate: ''
+        recurrenceDate: '',
+        ...(savedResult?.clinicalData || {})
     });
 
     // --- STATE: CPK Data (Array of { date, value }) ---
-    const [cpkEntries, setCpkEntries] = useState([]);
+    const [cpkEntries, setCpkEntries] = useState(savedResult?.cpkData || []);
     const [newCpk, setNewCpk] = useState({ date: '', value: '' });
 
     // --- STATE: Scores (Answers) ---
-    const [answers, setAnswers] = useState({
-        distribution: 3,
-        onset: 3,
-        dechallenge: 2,
-        rechallenge: 0
-    });
+    // '' = ยังไม่ได้ประเมิน (ไม่ให้คะแนนเต็มเป็นค่าเริ่มต้น)
+    const [answers, setAnswers] = useState({ distribution: '', onset: '', dechallenge: '', rechallenge: '', ...(savedResult?.answers || {}) });
+    const [manual, setManualFlags] = useState(savedResult?.manual || {});
+    const [isAnalyzed, setIsAnalyzed] = useState(!!savedResult);
 
-    const [isAnalyzed, setIsAnalyzed] = useState(false);
-    const [result, setResult] = useState(null);
-
-    // --- EFFECT: Load Initial Data (For View/Edit Mode) ---
-    useEffect(() => {
-        if (initialData) {
-            // ดึงข้อมูลจาก savedData หรือ structure ที่ส่งเข้ามา
-            const src = initialData.savedData || initialData;
-            
-            // 1. Clinical Data
-            if (src.clinicalData) {
-                setClinicalData(prev => ({ ...prev, ...src.clinicalData }));
-            } else {
-                // Fallback กรณีข้อมูลกระจัดกระจาย
-                setClinicalData(prev => ({
-                    ...prev,
-                    suspectedDrug: src.suspectedDrug || '',
-                    startDate: src.startDate || '',
-                    symptomDate: src.symptomDate || '',
-                    stopDate: src.stopDate || '',
-                    improvementDate: src.improvementDate || '',
-                    hasRechallenge: src.hasRechallenge || false,
-                    restartDate: src.restartDate || '',
-                    recurrenceDate: src.recurrenceDate || ''
-                }));
-            }
-
-            // 2. CPK Data
-            if (src.cpkData && Array.isArray(src.cpkData)) {
-                setCpkEntries(src.cpkData);
-            }
-
-            // 3. Answers & Result
-            if (src.answers) {
-                setAnswers(src.answers);
-                // ถ้ามีคำตอบอยู่แล้ว ให้คำนวณผลลัพธ์เพื่อแสดงผลทันที
-                setTimeout(() => handleAnalyze(src.answers, src.clinicalData), 100);
-            } else if (initialData.analysisResultFull) {
-                 // กรณีโหลดจาก analysisResultFull
-                 setResult(initialData.analysisResultFull);
-                 setIsAnalyzed(true);
-            }
-        }
-    }, [initialData]);
-
-    // --- HELPER: Date Diff ---
+    // วันติดลบ (ลำดับวันสลับกัน) = null
     const getDaysDiff = (d1, d2) => {
         if (!d1 || !d2) return null;
-        const date1 = new Date(d1);
-        const date2 = new Date(d2);
-        if (isNaN(date1.getTime()) || isNaN(date2.getTime())) return null;
-        const diffTime = Math.abs(date2 - date1);
-        return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        const d = dayDiff(d1, d2);
+        return d < 0 ? null : d;
     };
+
+    const score = (a) => {
+        const pt = (v) => (v === '' || v === undefined ? null : Math.floor(parseFloat(v)));
+        const breakdown = { distribution: pt(a.distribution), onset: pt(a.onset), dechallenge: pt(a.dechallenge), rechallenge: pt(a.rechallenge) };
+        const missing = [['distribution', 'Distribution'], ['onset', 'Onset'], ['dechallenge', 'Dechallenge']].filter(([k]) => breakdown[k] === null).map(([, t]) => t);
+        const total = Object.values(breakdown).reduce((x, y) => x + (y || 0), 0);
+        const text = missing.length ? 'ข้อมูลยังไม่ครบ' : interpretSams(total);
+        const colorClass = missing.length ? 'bg-[#6b6360]' : total >= 9 ? 'bg-teal-700' : total >= 7 ? 'bg-yellow-700' : 'bg-[#6b6360]';
+        return { total: missing.length ? '-' : total, text, breakdown, colorClass, missing, type: 'SAMS-CI' };
+    };
+    const result = score(answers);
 
     // --- HANDLER: CPK Management ---
     const handleAddCpk = () => {
@@ -134,91 +97,41 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
     };
 
     // --- HANDLER: Auto-Calculate & Analyze ---
-    // รับ parameters แบบ optional เพื่อรองรับการเรียกจาก useEffect
-    const handleAnalyze = (manualAnswers = null, manualClinical = null) => {
-        const currentData = manualClinical || clinicalData;
-        let newAnswers = manualAnswers ? { ...manualAnswers } : { ...answers };
+    const publish = (a, m) => onAnalysisComplete?.({ ...score(a), answers: a, manual: m, clinicalData, cpkData: cpkEntries });
 
-        // ถ้าไม่ได้ Manual Answers มา ให้คำนวณใหม่จากวันที่
-        if (!manualAnswers) {
-            // Logic 1: Onset
-            const onsetDays = getDaysDiff(currentData.startDate, currentData.symptomDate);
-            if (onsetDays !== null) {
-                if (onsetDays < 28) newAnswers.onset = 3;
-                else if (onsetDays <= 84) newAnswers.onset = 2; 
-                else newAnswers.onset = 1;
-            }
-
-            // Logic 2: Dechallenge
-            if (currentData.stopDate && currentData.improvementDate) {
-                const dechallengeDays = getDaysDiff(currentData.stopDate, currentData.improvementDate);
-                if (dechallengeDays !== null) {
-                    if (dechallengeDays < 14) newAnswers.dechallenge = 2;
-                    else if (dechallengeDays <= 28) newAnswers.dechallenge = 1; 
-                    else newAnswers.dechallenge = 0;
-                }
-            }
-
-            // Logic 3: Rechallenge
-            if (currentData.hasRechallenge && currentData.restartDate && currentData.recurrenceDate) {
-                const rechallengeDays = getDaysDiff(currentData.restartDate, currentData.recurrenceDate);
-                if (rechallengeDays !== null) {
-                    if (rechallengeDays < 28) newAnswers.rechallenge = 3;
-                    else if (rechallengeDays <= 84) newAnswers.rechallenge = 1;
-                    else newAnswers.rechallenge = 0;
-                }
-            } else if (!currentData.hasRechallenge) {
-                newAnswers.rechallenge = 0;
-            }
-            
-            setAnswers(newAnswers);
-        }
-
-        // Calculate Total Score
-        // หมายเหตุ: Math.floor ใช้จัดการกรณีคะแนนเป็นทศนิยม เช่น 2.1 ให้คิดเป็น 2 แต้มตามเกณฑ์ทั่วไป (หรือเอาออกถ้าต้องการทศนิยม)
-        const getScore = (val) => Math.floor(parseFloat(val));
-        const breakdown = {
-            distribution: getScore(newAnswers.distribution),
-            onset: getScore(newAnswers.onset),
-            dechallenge: getScore(newAnswers.dechallenge),
-            rechallenge: getScore(newAnswers.rechallenge)
+    const handleAnalyze = () => {
+        const c = clinicalData;
+        const next = { ...answers };
+        const set = (k, days, cuts) => {
+            if (manual[k]) return;
+            next[k] = days === null ? '' : days < cuts[0][0] ? cuts[0][1] : days <= cuts[1][0] ? cuts[1][1] : cuts[2];
         };
-        const total = Object.values(breakdown).reduce((a, b) => a + b, 0);
-
-        let text = "Unlikely (< 7)";
-        let colorClass = "bg-[#faf9f7]";
-        if (total >= 9) {
-            text = "Probable (9-11)";
-            colorClass = "bg-teal-600";
-        } else if (total >= 7) {
-            text = "Possible (7-8)";
-            colorClass = "bg-yellow-500";
-        }
-
-        const calculatedResult = { total, text, breakdown, colorClass, type: 'SAMS-CI' };
-        setResult(calculatedResult);
+        set('onset', getDaysDiff(c.startDate, c.symptomDate), [[28, 3], [84, 2], 1]);
+        set('dechallenge', getDaysDiff(c.stopDate, c.improvementDate), [[14, 2], [28, 1], 0]);
+        set('rechallenge', c.hasRechallenge ? getDaysDiff(c.restartDate, c.recurrenceDate) : null, [[28, 3], [84, 1], 0]);
+        setAnswers(next);
         setIsAnalyzed(true);
-
-        if (onAnalysisComplete) {
-            onAnalysisComplete({
-                ...calculatedResult,
-                answers: newAnswers,
-                clinicalData: currentData, // ส่งข้อมูล Clinical กลับไปบันทึก
-                cpkData: cpkEntries // ส่งข้อมูล CPK กลับไปบันทึก
-            });
-        }
+        publish(next, manual);
     };
 
     const handleChange = (field, value) => {
         setClinicalData(prev => ({ ...prev, [field]: value }));
         setIsAnalyzed(false);
+        onAnalysisComplete?.(null);
     };
 
     const handleScoreChange = (field, value) => {
-        setAnswers(prev => ({ ...prev, [field]: value }));
-        // เมื่อเปลี่ยนคะแนน Manual ให้ Analyzed ใหม่แต่ใช้ค่า Date เดิม
-        setIsAnalyzed(false); 
+        const a = { ...answers, [field]: value };
+        const m = { ...manual, [field]: value !== '' };
+        setAnswers(a); setManualFlags(m);
+        publish(a, m);
     };
+
+    const dateWarnings = [
+        ['startDate', 'symptomDate', 'วันเริ่มมีอาการอยู่ก่อนวันเริ่มยา'],
+        ['stopDate', 'improvementDate', 'วันที่อาการดีขึ้นอยู่ก่อนวันหยุดยา'],
+        ['restartDate', 'recurrenceDate', 'วันที่กลับเป็นซ้ำอยู่ก่อนวันเริ่มยาใหม่'],
+    ].filter(([a, b]) => clinicalData[a] && clinicalData[b] && clinicalData[b] < clinicalData[a]).map(([, , t]) => t);
 
     // --- TIMELINE COMPONENT (With CPK) ---
     const Timeline = () => {
@@ -285,7 +198,7 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                     {[
                         { date: clinicalData.startDate, icon: PlayCircle, color: 'text-green-500', label: 'Start' },
                         { date: clinicalData.symptomDate, icon: AlertCircle, color: 'text-[#e07060]', label: 'Symptom' },
-                        { date: clinicalData.stopDate, icon: StopCircle, color: 'text-[#a8a099]', label: 'Stop' },
+                        { date: clinicalData.stopDate, icon: StopCircle, color: 'text-[#736b64]', label: 'Stop' },
                         { date: clinicalData.improvementDate, icon: CheckCircle, color: 'text-[#2a9d8f]', label: 'Improved' },
                     ].map((ev, i) => {
                         const pos = getPos(ev.date);
@@ -294,8 +207,8 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                         return (
                             <div key={i} className="absolute top-8 flex flex-col items-center group z-10" style={{ left: `${pos}%`, transform: 'translateX(-50%)' }}>
                                 <Icon className={`w-5 h-5 bg-white rounded-full ${ev.color} shadow-[0_1px_4px_rgba(0,0,0,0.05)] print:text-black print:border print:border-black`} />
-                                <div className="text-[9px] font-bold text-[#a8a099] mt-1 uppercase print:text-black">{ev.label}</div>
-                                <div className="text-[9px] text-[#a8a099] print:hidden">{new Date(ev.date).toLocaleDateString(undefined, {month:'short', day:'numeric'})}</div>
+                                <div className="text-[9px] font-bold text-[#736b64] mt-1 uppercase print:text-black">{ev.label}</div>
+                                <div className="text-[9px] text-[#736b64] print:hidden">{new Date(ev.date).toLocaleDateString(undefined, {month:'short', day:'numeric'})}</div>
                                 {/* Tooltip Line */}
                                 <div className="h-24 w-px border-l border-dashed border-[#d6d0c8] absolute top-5 -z-10 print:border-[#d6d0c8]"></div>
                             </div>
@@ -312,7 +225,7 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                                 <div className="bg-purple-100 text-purple-800 text-[10px] font-bold px-1.5 py-0.5 rounded mt-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)] whitespace-nowrap print:bg-white print:border print:border-black print:text-black">
                                     {cpk.value} <span className="text-[8px] opacity-70">U/L</span>
                                 </div>
-                                <div className="text-[8px] text-[#a8a099] mt-0.5 print:hidden">{new Date(cpk.date).toLocaleDateString(undefined, {month:'short', day:'numeric'})}</div>
+                                <div className="text-[8px] text-[#736b64] mt-0.5 print:hidden">{new Date(cpk.date).toLocaleDateString(undefined, {month:'short', day:'numeric'})}</div>
                             </div>
                         );
                     })}
@@ -340,7 +253,7 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-2">
                     {/* Suspected Drug */}
                     <div className="md:col-span-2">
-                        <label className="text-xs text-[#a8a099] font-bold block mb-1">SUSPECTED STATIN / DRUG</label>
+                        <label className="text-xs text-[#736b64] font-bold block mb-1">SUSPECTED STATIN / DRUG</label>
                         <input 
                             type="text" 
                             className="w-full text-sm border-[#d6d0c8] rounded-md p-2 focus:ring-teal-500 focus:border-[#2a9d8f] placeholder:text-[#d6d0c8]"
@@ -356,11 +269,11 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                             <PlayCircle className="w-4 h-4" /> ONSET PHASE
                         </div>
                         <div>
-                            <label className="text-xs text-[#a8a099] font-bold block mb-1">Date Started</label>
+                            <label className="text-xs text-[#736b64] font-bold block mb-1">Date Started</label>
                             <input type="date" className="w-full text-sm border-[#d6d0c8] rounded-md" value={clinicalData.startDate} onChange={e => handleChange('startDate', e.target.value)} />
                         </div>
                         <div>
-                            <label className="text-xs text-[#a8a099] font-bold block mb-1">Date Symptom Started</label>
+                            <label className="text-xs text-[#736b64] font-bold block mb-1">Date Symptom Started</label>
                             <input type="date" className="w-full text-sm border-[#d6d0c8] rounded-md" value={clinicalData.symptomDate} onChange={e => handleChange('symptomDate', e.target.value)} />
                         </div>
                     </div>
@@ -371,11 +284,11 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                             <StopCircle className="w-4 h-4" /> DECHALLENGE PHASE
                         </div>
                         <div>
-                            <label className="text-xs text-[#a8a099] font-bold block mb-1">Date Stopped</label>
+                            <label className="text-xs text-[#736b64] font-bold block mb-1">Date Stopped</label>
                             <input type="date" className="w-full text-sm border-[#d6d0c8] rounded-md" value={clinicalData.stopDate} onChange={e => handleChange('stopDate', e.target.value)} />
                         </div>
                         <div>
-                            <label className="text-xs text-[#a8a099] font-bold block mb-1">Date Improved</label>
+                            <label className="text-xs text-[#736b64] font-bold block mb-1">Date Improved</label>
                             <input type="date" className="w-full text-sm border-[#d6d0c8] rounded-md" value={clinicalData.improvementDate} onChange={e => handleChange('improvementDate', e.target.value)} />
                         </div>
                     </div>
@@ -390,7 +303,7 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                          
                          <div className="flex gap-3 mb-3 items-end print:hidden">
                             <div className="flex-1">
-                                <label className="text-[10px] text-[#a8a099] block mb-1">Date</label>
+                                <label className="text-[10px] text-[#736b64] block mb-1">Date</label>
                                 <input 
                                     type="date" 
                                     className="w-full text-xs border-[#d6d0c8] rounded"
@@ -399,7 +312,7 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                                 />
                             </div>
                             <div className="flex-1">
-                                <label className="text-[10px] text-[#a8a099] block mb-1">CPK Value (U/L)</label>
+                                <label className="text-[10px] text-[#736b64] block mb-1">CPK Value (U/L)</label>
                                 <input 
                                     type="number" 
                                     className="w-full text-xs border-[#d6d0c8] rounded"
@@ -434,7 +347,7 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                                                  <td className="p-2 text-[#6b6360]">{new Date(cpk.date).toLocaleDateString()}</td>
                                                  <td className="p-2 font-mono font-bold text-purple-600 print:text-black">{cpk.value}</td>
                                                  <td className="p-2 text-right print:hidden">
-                                                     <button onClick={() => removeCpk(i)} className="text-[#a8a099] hover:text-[#e07060]">
+                                                     <button onClick={() => removeCpk(i)} className="text-[#736b64] hover:text-[#e07060]">
                                                          <Trash2 className="w-3 h-3" />
                                                      </button>
                                                  </td>
@@ -464,11 +377,11 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                         {/* Rechallenge always shown — optional */ (
                             <div className="grid grid-cols-2 gap-4 bg-[#fff0e4] p-4 rounded-[8px] border border-[#f5cfa8] animate-fade-in print:bg-white print:border-[#d6d0c8]">
                                 <div>
-                                    <label className="text-xs text-[#a8a099] font-bold block mb-1">Date Restarted</label>
+                                    <label className="text-xs text-[#736b64] font-bold block mb-1">Date Restarted</label>
                                     <input type="date" className="w-full text-sm border-[#d6d0c8] rounded-md" value={clinicalData.restartDate} onChange={e => handleChange('restartDate', e.target.value)} />
                                 </div>
                                 <div>
-                                    <label className="text-xs text-[#a8a099] font-bold block mb-1">Date Recurred</label>
+                                    <label className="text-xs text-[#736b64] font-bold block mb-1">Date Recurred</label>
                                     <input type="date" className="w-full text-sm border-[#d6d0c8] rounded-md" value={clinicalData.recurrenceDate} onChange={e => handleChange('recurrenceDate', e.target.value)} />
                                 </div>
                             </div>
@@ -501,22 +414,23 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                         <div className="bg-white p-6 rounded-[10px] border border-[#ebe8e2] mb-6 grid grid-cols-1 md:grid-cols-2 gap-6 print:border-0 print:p-0">
                             {/* Q1: Distribution */}
                             <div className="md:col-span-2">
-                                <label className="text-xs text-[#a8a099] font-bold block mb-1">1. DISTRIBUTION OF SYMPTOMS (Manual Select)</label>
+                                <label className="text-xs text-[#736b64] font-bold block mb-1">1. DISTRIBUTION OF SYMPTOMS (Manual Select)</label>
                                 <select 
                                     className="w-full text-sm border-[#d6d0c8] rounded-md p-2 bg-yellow-50 focus:ring-teal-500 focus:border-[#2a9d8f] print:appearance-none print:bg-white print:border-0 print:p-0 print:font-bold" 
                                     value={answers.distribution} 
                                     onChange={e => handleScoreChange('distribution', e.target.value)}
                                 >
+                                    <option value="">ยังไม่ได้ประเมิน</option>
                                     {Object.entries(samsCriteria.distribution).map(([score, label]) => (
                                         <option key={score} value={score}>{label} ({Math.floor(score)} pts)</option>
                                     ))}
                                 </select>
-                                <p className="text-[10px] text-[#a8a099] mt-1 print:hidden">* This criteria depends on physical location, please select manually.</p>
+                                <p className="text-[10px] text-[#736b64] mt-1 print:hidden">* This criteria depends on physical location, please select manually.</p>
                             </div>
 
                             {/* Q2: Onset */}
                             <div>
-                                <label className="text-xs text-[#a8a099] font-bold block mb-1">2. ONSET (Auto-calculated)</label>
+                                <label className="text-xs text-[#736b64] font-bold block mb-1">2. ONSET (Auto-calculated)</label>
                                 <div className="p-2 bg-[#f4f2ee] rounded text-sm text-[#2d2926] font-medium mb-1 border border-[#ebe8e2] print:hidden">
                                     Duration: {getDaysDiff(clinicalData.startDate, clinicalData.symptomDate) ?? '-'} days
                                 </div>
@@ -525,6 +439,7 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                                     value={answers.onset} 
                                     onChange={e => handleScoreChange('onset', e.target.value)}
                                 >
+                                    <option value="">ยังไม่ได้ประเมิน</option>
                                     {Object.entries(samsCriteria.onset).map(([score, label]) => (
                                         <option key={score} value={score}>{label} ({Math.floor(score)} pts)</option>
                                     ))}
@@ -533,7 +448,7 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
 
                             {/* Q3: Dechallenge */}
                             <div>
-                                <label className="text-xs text-[#a8a099] font-bold block mb-1">3. DECHALLENGE (Auto-calculated)</label>
+                                <label className="text-xs text-[#736b64] font-bold block mb-1">3. DECHALLENGE (Auto-calculated)</label>
                                 <div className="p-2 bg-[#f4f2ee] rounded text-sm text-[#2d2926] font-medium mb-1 border border-[#ebe8e2] print:hidden">
                                     Improvement within: {getDaysDiff(clinicalData.stopDate, clinicalData.improvementDate) ?? '-'} days
                                 </div>
@@ -542,6 +457,7 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                                     value={answers.dechallenge} 
                                     onChange={e => handleScoreChange('dechallenge', e.target.value)}
                                 >
+                                    <option value="">ยังไม่ได้ประเมิน</option>
                                     {Object.entries(samsCriteria.dechallenge).sort((a,b) => b[0]-a[0]).map(([score, label]) => (
                                         <option key={score} value={score}>{label} ({score} pts)</option>
                                     ))}
@@ -550,12 +466,13 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
 
                             {/* Q4: Rechallenge */}
                             <div>
-                                <label className="text-xs text-[#a8a099] font-bold block mb-1">4. RECHALLENGE (Auto-calculated)</label>
+                                <label className="text-xs text-[#736b64] font-bold block mb-1">4. RECHALLENGE (Auto-calculated)</label>
                                 <select 
                                     className="w-full text-sm border-[#d6d0c8] rounded-md p-2 focus:ring-teal-500 focus:border-[#2a9d8f] print:appearance-none print:bg-white print:border-0 print:p-0 print:font-bold" 
                                     value={answers.rechallenge} 
                                     onChange={e => handleScoreChange('rechallenge', e.target.value)}
                                 >
+                                    <option value="">ยังไม่ได้ rechallenge</option>
                                     {Object.entries(samsCriteria.rechallenge).sort((a,b) => b[0]-a[0]).map(([score, label]) => (
                                         <option key={score} value={score}>{label} ({score} pts)</option>
                                     ))}
@@ -564,13 +481,18 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                         </div>
                     </div>
 
+                    {dateWarnings.map((t) => <div key={t} className="text-sm font-semibold text-[#8c3322]">ตรวจวันที่: {t}</div>)}
+                    {result.missing.length > 0 && <div className="text-sm text-[#7a5500]">ยังขาด: {result.missing.join(', ')} จึงยังไม่แปลผลคะแนนรวม</div>}
+                    {result.missing.length === 0 && result.breakdown.rechallenge === null && (
+                        <div className="text-sm text-[#7a5500]">ยังไม่ได้ rechallenge คะแนนนี้เป็นค่าเบื้องต้น (สูงสุดได้ 8 จาก 11)</div>
+                    )}
                     {/* RESULT CARD */}
                     {result && (
                         <div className="print-section break-inside-avoid">
                             <div className="border-2 border-teal-500 rounded-[10px] overflow-hidden shadow-md bg-white print:border-black">
                                 <div className={`${result.colorClass} text-white px-5 py-6 flex justify-between items-center print:text-black print:bg-white print:border-b-2 print:border-black`}>
                                     <div>
-                                        <h3 className="text-2xl font-bold flex items-center gap-2">
+                                        <h3 className="text-2xl font-bold flex items-center gap-2" style={{ color: 'inherit' }}>
                                             <AlertCircle className="w-6 h-6" /> SAMS-CI Score
                                         </h3>
                                         <p className="text-sm text-white/90 print:text-black/60 mt-1">Likelihood of Statin-Associated Muscle Symptoms</p>
@@ -584,17 +506,17 @@ const SamsAssessment = ({ onAnalysisComplete, initialData }) => {
                                 </div>
                                 <div className="bg-white p-4">
                                     <table className="w-full table-auto text-sm">
-                                        <thead className="bg-[#faf9f7] text-[#a8a099] border-b print:bg-[#ebe8e2] print:text-black">
+                                        <thead className="bg-[#faf9f7] text-[#736b64] border-b print:bg-[#ebe8e2] print:text-black">
                                             <tr>
                                                 <th className="py-2 px-3 text-left">Criteria</th>
                                                 <th className="py-2 px-3 text-right">Points</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y">
-                                            <tr><td className="py-2 px-3">1. Distribution (Manual)</td><td className="py-2 px-3 text-right font-bold">{result.breakdown.distribution}</td></tr>
-                                            <tr><td className="py-2 px-3">2. Onset</td><td className="py-2 px-3 text-right font-bold">{result.breakdown.onset}</td></tr>
-                                            <tr><td className="py-2 px-3">3. Dechallenge</td><td className="py-2 px-3 text-right font-bold">{result.breakdown.dechallenge}</td></tr>
-                                            <tr><td className="py-2 px-3">4. Rechallenge</td><td className="py-2 px-3 text-right font-bold">{result.breakdown.rechallenge}</td></tr>
+                                            <tr><td className="py-2 px-3">1. Distribution (Manual)</td><td className="py-2 px-3 text-right font-bold">{result.breakdown.distribution ?? '-'}</td></tr>
+                                            <tr><td className="py-2 px-3">2. Onset</td><td className="py-2 px-3 text-right font-bold">{result.breakdown.onset ?? '-'}</td></tr>
+                                            <tr><td className="py-2 px-3">3. Dechallenge</td><td className="py-2 px-3 text-right font-bold">{result.breakdown.dechallenge ?? '-'}</td></tr>
+                                            <tr><td className="py-2 px-3">4. Rechallenge</td><td className="py-2 px-3 text-right font-bold">{result.breakdown.rechallenge ?? '-'}</td></tr>
                                         </tbody>
                                     </table>
                                 </div>

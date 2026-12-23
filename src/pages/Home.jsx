@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const TOOLS = [
@@ -6,7 +6,7 @@ const TOOLS = [
   { id: 'rash',         title: 'Drug rash',      scale: 'Naranjo',  desc: 'Cutaneous drug reaction',            path: '/assess/rash',         accent: '#d4537e' },
   { id: 'sjs',          title: 'SJS / TEN',      scale: 'ALDEN',    desc: 'Epidermal necrolysis',               path: '/assess/sjs',          accent: '#e05050' },
   { id: 'dress',        title: 'DRESS',          scale: 'RegiSCAR', desc: 'Drug reaction with eosinophilia',    path: '/assess/dress',        accent: '#534ab7' },
-  { id: 'agep',         title: 'AGEP',           scale: 'EuroSCAR', desc: 'Acute generalised pustulosis',       path: '/assess/agep',         accent: '#2a9d8f' },
+  { id: 'agep',         title: 'AGEP',           scale: 'Optimized EuroSCAR', desc: 'Acute generalised pustulosis',       path: '/assess/agep',         accent: '#2a9d8f' },
   { id: 'sams',         title: 'SAMS-CI',        scale: 'SAMS-CI',  desc: 'Statin muscle symptoms',             path: '/assess/sams',         accent: '#2a9d8f' },
   { id: 'drugfever',    title: 'Drug fever',     scale: 'Timeline', desc: 'Fever workup',                       path: '/assess/drugfever',    accent: '#534ab7' },
   { id: 'electro',      title: 'Electrolyte',    scale: 'Naranjo',  desc: 'Drug-induced imbalance',             path: '/assess/electro',      accent: '#e09520' },
@@ -48,11 +48,11 @@ const T = {
     background: '#2a9d8f',
     borderRadius: 7,
     display: 'flex', alignItems: 'center', justifyContent: 'center',
-    color: '#fff', fontWeight: 700, fontSize: 11, flexShrink: 0,
+    color: '#fff', fontWeight: 700, fontSize: 12, flexShrink: 0,
   },
   sectionLabel: {
-    fontSize: 11, fontWeight: 600, letterSpacing: '0.07em',
-    textTransform: 'uppercase', color: '#a8a099', marginBottom: 12,
+    fontSize: 12, fontWeight: 600, letterSpacing: '0.07em',
+    textTransform: 'uppercase', color: '#736b64', marginBottom: 12,
   },
   // Tool card — warm left-border accent
   toolCard: {
@@ -70,10 +70,10 @@ const T = {
     padding: '7px 10px',
     border: '1px solid #d6d0c8',
     borderRadius: 7,
-    fontSize: 13,
+    fontSize: 14,
     color: '#2d2926',
     background: '#fff',
-    fontFamily: "'Inter', system-ui, sans-serif",
+    fontFamily: "'Inter', 'Sarabun', system-ui, sans-serif",
     outline: 'none',
     width: '100%',
     boxSizing: 'border-box',
@@ -82,11 +82,9 @@ const T = {
 
 export default function Home() {
   const navigate = useNavigate();
-  const [savedCases, setSavedCases] = useState([]);
-
-  useEffect(() => {
-    setSavedCases(JSON.parse(localStorage.getItem('dili_cases') || '[]'));
-  }, []);
+  const [savedCases, setSavedCases] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('dili_cases') || '[]'); } catch { return []; }
+  });
 
   const handleDelete = (id, e) => {
     e.stopPropagation();
@@ -104,7 +102,7 @@ export default function Home() {
   const badge = type => ADR_BADGE[type?.toLowerCase()] || { bg: '#f4f2ee', text: '#6b6360', border: '#d6d0c8' };
 
   return (
-    <div style={{ minHeight: '100vh', background: '#faf9f7', fontFamily: "'Inter', system-ui, sans-serif" }}>
+    <div style={{ minHeight: '100vh', background: '#faf9f7', fontFamily: "'Inter', 'Sarabun', system-ui, sans-serif" }}>
 
       {/* ── NAV — frosted glass ── */}
       <nav style={T.nav}>
@@ -114,7 +112,7 @@ export default function Home() {
             Yommarat ADR tools
           </span>
         </div>
-        <div style={{ fontSize: 12, color: '#a8a099', letterSpacing: '-0.01em' }}>
+        <div style={{ fontSize: 12, color: '#736b64', letterSpacing: '-0.01em' }}>
           งานพัฒนาระบบยา โรงพยาบาลเจ้าพระยายมราช
         </div>
       </nav>
@@ -127,17 +125,19 @@ export default function Home() {
           {TOOLS.map(tool => (
             <div
               key={tool.id}
+              role="link" tabIndex={0}
               onClick={() => navigate(tool.path)}
+              onKeyDown={e => { if (e.key === 'Enter') navigate(tool.path); }}
               style={T.toolCard}
               onMouseEnter={e => { e.currentTarget.style.borderColor = '#2a9d8f'; e.currentTarget.style.boxShadow = '0 0 0 3px #e6f4f1'; }}
               onMouseLeave={e => { e.currentTarget.style.borderColor = '#ebe8e2'; e.currentTarget.style.boxShadow = 'none'; }}
             >
               {/* Left accent bar */}
               <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, background: tool.accent, borderRadius: '10px 0 0 10px' }} />
-              <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', color: '#a8a099', marginBottom: 5 }}>{tool.scale}</div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: '#2d2926', marginBottom: 2 }}>{tool.title}</div>
-              <div style={{ fontSize: 11, color: '#a8a099', lineHeight: 1.4 }}>{tool.desc}</div>
-              <div style={{ position: 'absolute', top: '50%', right: 12, transform: 'translateY(-50%)', color: '#d6d0c8', fontSize: 14 }}>›</div>
+              <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', color: '#736b64', marginBottom: 5 }}>{tool.scale}</div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: '#2d2926', marginBottom: 2 }}>{tool.title}</div>
+              <div style={{ fontSize: 12, color: '#736b64', lineHeight: 1.4 }}>{tool.desc}</div>
+              <div style={{ position: 'absolute', top: '50%', right: 12, transform: 'translateY(-50%)', color: '#736b64', fontSize: 14 }}>›</div>
             </div>
           ))}
         </div>
@@ -158,21 +158,21 @@ export default function Home() {
         {/* ── CASE TABLE ── */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div style={T.sectionLabel}>Case follow-up</div>
-          <div style={{ fontSize: 11, color: '#a8a099' }}>{savedCases.length} case{savedCases.length !== 1 ? 's' : ''}</div>
+          <div style={{ fontSize: 12, color: '#736b64' }}>{savedCases.length} case{savedCases.length !== 1 ? 's' : ''}</div>
         </div>
 
-        <div style={{ background: '#fff', border: '1px solid #ebe8e2', borderRadius: 10, overflow: 'hidden' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+        <div style={{ background: '#fff', border: '1px solid #ebe8e2', borderRadius: 10, overflowX: 'auto' }}>
+          <table style={{ width: '100%', minWidth: 720, borderCollapse: 'collapse', fontSize: 14 }}>
             <thead>
               <tr style={{ background: '#faf9f7', borderBottom: '1px solid #ebe8e2' }}>
                 {['Date', 'HN', 'Patient name', 'Ward', 'ADR type', 'Suspected drugs', ''].map(h => (
-                  <th key={h} style={{ padding: '9px 14px', textAlign: 'left', fontSize: 10, fontWeight: 600, letterSpacing: '0.07em', textTransform: 'uppercase', color: '#a8a099' }}>{h}</th>
+                  <th key={h} style={{ padding: '9px 14px', textAlign: 'left', fontSize: 12, fontWeight: 600, color: '#736b64' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {savedCases.length === 0 ? (
-                <tr><td colSpan={6} style={{ padding: '48px 0', textAlign: 'center', color: '#a8a099', fontSize: 13 }}>
+                <tr><td colSpan={7} style={{ padding: '48px 0', textAlign: 'center', color: '#736b64', fontSize: 14 }}>
                   <div style={{ fontSize: 24, marginBottom: 8 }}>📭</div>No saved cases yet
                 </td></tr>
               ) : savedCases.map(c => {
@@ -185,27 +185,27 @@ export default function Home() {
                     onMouseEnter={e => e.currentTarget.style.background = '#faf9f7'}
                     onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                   >
-                    <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontSize: 11, color: '#a8a099' }}>{new Date(c.savedAt).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })}</td>
-                    <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontWeight: 600, fontSize: 11, color: '#6b6360' }}>{c.hn}</td>
+                    <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontSize: 12, color: '#736b64' }}>{new Date(c.savedAt).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' })}</td>
+                    <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontWeight: 600, fontSize: 12, color: '#6b6360' }}>{c.hn}</td>
                     <td style={{ padding: '10px 14px', fontWeight: 500, color: '#2d2926' }}>{c.name}</td>
-                    <td style={{ padding: '10px 14px', fontSize: 12, color: '#6b6360' }}>{c.ward || <span style={{ color: '#d6d0c8', fontStyle: 'italic' }}>—</span>}</td>
+                    <td style={{ padding: '10px 14px', fontSize: 12, color: '#6b6360' }}>{c.ward || <span style={{ color: '#736b64', fontStyle: 'italic' }}>—</span>}</td>
                     <td style={{ padding: '10px 14px' }}>
-                      <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10, fontWeight: 600, letterSpacing: '0.03em', background: b.bg, color: b.text, border: `1px solid ${b.border}` }}>{(c.type || 'N/A').toUpperCase()}</span>
+                      <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 12, fontWeight: 600, letterSpacing: '0.03em', background: b.bg, color: b.text, border: `1px solid ${b.border}` }}>{(c.type || 'N/A').toUpperCase()}{c.caseScore != null ? ` ${c.caseScore}` : ''}</span>
                     </td>
                     <td style={{ padding: '10px 14px' }}>
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                         {drugs.slice(0, 3).map((d, i) => (
-                          <span key={i} style={{ padding: '2px 8px', borderRadius: 99, fontSize: 11, background: '#f4f2ee', color: '#6b6360', border: '1px solid #ebe8e2' }}>
-                            {d.name} <span style={{ color: '#a8a099', fontSize: 10 }}>({d.total ?? d.score ?? 0})</span>
+                          <span key={i} style={{ padding: '2px 8px', borderRadius: 99, fontSize: 12, background: '#f4f2ee', color: '#6b6360', border: '1px solid #ebe8e2' }}>
+                            {d.name}{(d.total ?? d.score) != null && <span style={{ color: '#736b64', fontSize: 12 }}> ({d.total ?? d.score})</span>}
                           </span>
                         ))}
-                        {drugs.length === 0 && <span style={{ color: '#a8a099', fontSize: 11, fontStyle: 'italic' }}>No data</span>}
+                        {drugs.length === 0 && <span style={{ color: '#736b64', fontSize: 12, fontStyle: 'italic' }}>No data</span>}
                       </div>
                     </td>
                     <td style={{ padding: '10px 14px', textAlign: 'right' }}>
                       <button
                         onClick={e => handleDelete(c.id, e)}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#d6d0c8', fontSize: 16, padding: '2px 5px', borderRadius: 5, lineHeight: 1, transition: 'color 0.15s' }}
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#736b64', fontSize: 16, padding: '2px 5px', borderRadius: 5, lineHeight: 1, transition: 'color 0.15s' }}
                         onMouseEnter={e => e.currentTarget.style.color = '#e07060'}
                         onMouseLeave={e => e.currentTarget.style.color = '#d6d0c8'}
                       >×</button>
@@ -221,8 +221,8 @@ export default function Home() {
       {/* Easter egg — subtle credit */}
       <div style={{
         position: 'fixed', bottom: 14, right: 18,
-        fontSize: 10, color: '#d6d0c8',
-        fontFamily: "'Inter', system-ui, sans-serif",
+        fontSize: 12, color: '#736b64',
+        fontFamily: "'Inter', 'Sarabun', system-ui, sans-serif",
         letterSpacing: '0.02em',
         userSelect: 'none',
         pointerEvents: 'none',

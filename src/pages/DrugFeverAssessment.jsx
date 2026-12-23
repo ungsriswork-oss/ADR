@@ -31,7 +31,7 @@ const CommonCausesModal = ({ isOpen, onClose }) => {
             <div className="bg-white rounded-[10px] shadow-[0_4px_16px_rgba(0,0,0,0.10)] p-6 max-w-4xl w-full mx-4 relative border border-[#ebe8e2]">
                 <button 
                     onClick={onClose} 
-                    className="absolute top-4 right-4 text-[#a8a099] hover:text-[#6b6360] w-8 h-8 flex items-center justify-center rounded-full hover:bg-[#f4f2ee] transition"
+                    className="absolute top-4 right-4 text-[#736b64] hover:text-[#6b6360] w-8 h-8 flex items-center justify-center rounded-full hover:bg-[#f4f2ee] transition"
                 >
                     ✕
                 </button>
@@ -46,7 +46,7 @@ const CommonCausesModal = ({ isOpen, onClose }) => {
                         onError={(e) => {
                             e.target.onerror = null; 
                             e.target.style.display = 'none'; 
-                            e.target.parentNode.innerHTML = '<div class="text-center p-10 text-[#a8a099] text-sm">Image load failed.<br/>Please check filename in src/assets/</div>';
+                            e.target.parentNode.innerHTML = '<div class="text-center p-10 text-[#736b64] text-sm">Image load failed.<br/>Please check filename in src/assets/</div>';
                         }}
                     />
                 </div>
@@ -76,9 +76,9 @@ const StepIndicator = ({ currentStep }) => {
             <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 transition-all ${
               currentStep > s.n ? 'bg-[#2a9d8f] text-white' :
               currentStep === s.n ? 'bg-[#1a6b62] text-white' :
-              'bg-[#f4f2ee] text-[#a8a099]'
+              'bg-[#f4f2ee] text-[#736b64]'
             }`}>{currentStep > s.n ? '✓' : s.n}</div>
-            <span className={`text-xs font-medium whitespace-nowrap ${currentStep >= s.n ? 'text-[#2d2926]' : 'text-[#a8a099]'}`}>{s.label}</span>
+            <span className={`text-xs font-medium whitespace-nowrap ${currentStep >= s.n ? 'text-[#2d2926]' : 'text-[#736b64]'}`}>{s.label}</span>
           </div>
           {i < steps.length - 1 && (
             <div className={`flex-1 h-px mx-3 transition-all ${currentStep > s.n ? 'bg-[#2a9d8f]' : 'bg-[#ebe8e2]'}`} />
@@ -170,7 +170,7 @@ const SmartVisualTimeline = ({ groupedDrugs, logs, feverOnset }) => {
                 </div>
             </h3>
             <div style={{ width: '100%', minWidth: totalWidth }}>
-                <svg width={totalWidth} height={chartHeight} className="font-[Inter,system-ui,sans-serif] text-xs">
+                <svg width={totalWidth} height={chartHeight} className="font-[Inter,Sarabun,system-ui,sans-serif] text-xs">
                     <g className="text-[10px] fill-slate-400 print:fill-black">
                          {[36, 37, 38, 39, 40, 41].map(t => (
                             <text key={`ty-${t}`} x={leftMargin - 10} y={getTempY(t) + 4} textAnchor="end" fill="#ef4444" fontWeight="bold">{t}°</text>
@@ -319,7 +319,7 @@ const DrugAssessmentCard = ({ drugGroup, logs, feverDate, onChangeCriteria, onDe
     const totalScore = c1 + c2 + c3 + c4 + c5;
     
     let result = "Unlikely";
-    let badgeColor = "bg-[#f4f2ee] text-[#a8a099] print:border print:border-[#d6d0c8]";
+    let badgeColor = "bg-[#f4f2ee] text-[#736b64] print:border print:border-[#d6d0c8]";
     if (totalScore >= 5) { result = "Definite"; badgeColor = "bg-[#2a9d8f] text-white print:text-black print:bg-transparent print:border-black"; }
     else if (totalScore >= 3) { result = "Probable"; badgeColor = "bg-indigo-100 text-[#4a3ab8] print:text-black print:bg-transparent"; }
     else if (totalScore >= 1) { result = "Possible"; badgeColor = "bg-yellow-100 text-yellow-700 print:text-black print:bg-transparent"; }
@@ -334,13 +334,13 @@ const DrugAssessmentCard = ({ drugGroup, logs, feverDate, onChangeCriteria, onDe
                 <div>
                     <h3 className="text-xl font-bold text-indigo-900 flex items-center gap-2 print:text-black">
                         {drugGroup.name}
-                        <span className="text-base font-normal text-[#a8a099] bg-[#f4f2ee] px-2 py-0.5 rounded-full ml-1 print:bg-transparent print:border print:border-[#d6d0c8] print:text-black">
+                        <span className="text-base font-normal text-[#736b64] bg-[#f4f2ee] px-2 py-0.5 rounded-full ml-1 print:bg-transparent print:border print:border-[#d6d0c8] print:text-black">
                             (Score: {totalScore})
                         </span>
                     </h3>
                     <div className="flex flex-wrap gap-2 mt-2">
                         {drugGroup.intervals.map((inv, idx) => (
-                            <span key={idx} className="text-xs text-[#a8a099] bg-[#f4f2ee] px-2 py-1 rounded border border-[#ebe8e2] print:border-[#d6d0c8] print:text-black">
+                            <span key={idx} className="text-xs text-[#736b64] bg-[#f4f2ee] px-2 py-1 rounded border border-[#ebe8e2] print:border-[#d6d0c8] print:text-black">
                                 {inv.start} → {inv.stop || 'Ongoing'}
                             </span>
                         ))}
@@ -373,7 +373,7 @@ const DrugAssessmentCard = ({ drugGroup, logs, feverDate, onChangeCriteria, onDe
                     <div className="flex-1">
                         <div className="flex justify-between items-center mb-1">
                             <span className="text-sm font-bold text-[#2d2926]">Dechallenge</span>
-                            <span className={`text-sm font-bold ${c2 > 0 ? 'text-green-600 print:text-black' : c2 < 0 ? 'text-[#b83232] print:text-black' : 'text-[#a8a099] print:text-black'}`}>{c2 > 0 ? '+2' : c2 < 0 ? '-2' : '0'}</span>
+                            <span className={`text-sm font-bold ${c2 > 0 ? 'text-green-600 print:text-black' : c2 < 0 ? 'text-[#b83232] print:text-black' : 'text-[#736b64] print:text-black'}`}>{c2 > 0 ? '+2' : c2 < 0 ? '-2' : '0'}</span>
                         </div>
                         <p className="text-sm text-[#6b6360] mb-2 print:text-black">ไข้ลดลงภายใน 96 ชม. หลังหยุดยา?</p>
                         <div className="flex gap-4 print:hidden">
@@ -386,7 +386,7 @@ const DrugAssessmentCard = ({ drugGroup, logs, feverDate, onChangeCriteria, onDe
                 </div>
 
                 <div className="flex items-start gap-4 p-3 rounded border border-[#f4f2ee] hover:bg-[#faf9f7] transition print:bg-white print:border-[#d6d0c8]">
-                    <div className="mt-1 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-[#a8a099] bg-[#ebe8e2] print:text-black print:bg-transparent print:border print:border-black">3</div>
+                    <div className="mt-1 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-[#736b64] bg-[#ebe8e2] print:text-black print:bg-transparent print:border print:border-black">3</div>
                     <div className="flex-1">
                         <div className="flex justify-between items-center mb-1">
                             <span className="text-sm font-bold text-[#2d2926]">Exclusion of other causes</span>
@@ -402,11 +402,11 @@ const DrugAssessmentCard = ({ drugGroup, logs, feverDate, onChangeCriteria, onDe
                 </div>
 
                 <div className="flex items-start gap-4 p-3 rounded border border-[#f4f2ee] hover:bg-[#faf9f7] transition print:bg-white print:border-[#d6d0c8]">
-                    <div className="mt-1 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-[#a8a099] bg-[#ebe8e2] print:text-black print:bg-transparent print:border print:border-black">4</div>
+                    <div className="mt-1 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-[#736b64] bg-[#ebe8e2] print:text-black print:bg-transparent print:border print:border-black">4</div>
                     <div className="flex-1">
                         <div className="flex justify-between items-center mb-1">
                             <span className="text-sm font-bold text-[#2d2926]">Rechallenge {c4_auto_triggered && <span className="text-xs text-[#e07060] font-normal ml-2">(Auto: Negative due to tolerance)</span>}</span>
-                            <span className={`text-sm font-bold ${c4 > 0 ? 'text-green-600 print:text-black' : c4 < 0 ? 'text-[#b83232] print:text-black' : 'text-[#a8a099] print:text-black'}`}>{c4 > 0 ? `+${c4}` : c4}</span>
+                            <span className={`text-sm font-bold ${c4 > 0 ? 'text-green-600 print:text-black' : c4 < 0 ? 'text-[#b83232] print:text-black' : 'text-[#736b64] print:text-black'}`}>{c4 > 0 ? `+${c4}` : c4}</span>
                         </div>
                         <p className="text-sm text-[#6b6360] mb-2 print:text-black">ได้รับยาซ้ำแล้วไข้กลับมา (Positive) หรือ ใช้ยาต่อแล้วไข้ลง (Negative)?</p>
                         <div className="flex gap-4 print:hidden">
@@ -419,7 +419,7 @@ const DrugAssessmentCard = ({ drugGroup, logs, feverDate, onChangeCriteria, onDe
                 </div>
 
                 <div className="flex items-start gap-4 p-3 rounded border border-[#f4f2ee] hover:bg-[#faf9f7] transition print:bg-white print:border-[#d6d0c8]">
-                    <div className="mt-1 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-[#a8a099] bg-[#ebe8e2] print:text-black print:bg-transparent print:border print:border-black">5</div>
+                    <div className="mt-1 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-[#736b64] bg-[#ebe8e2] print:text-black print:bg-transparent print:border print:border-black">5</div>
                     <div className="flex-1">
                         <div className="flex justify-between items-center mb-1">
                             <span className="text-sm font-bold text-[#2d2926]">Supportive Findings</span>
@@ -620,35 +620,35 @@ const DrugFeverAssessment = ({ onAnalysisComplete, initialData, pharmacistNote: 
                 <h3 className="text-sm font-bold text-indigo-800 mb-3 uppercase">1. Data Entry Panel</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="bg-white p-3 rounded-[8px] border border-[#cec8f6]">
-                        <label className="text-xs font-bold text-[#a8a099] block mb-2">Add Suspected Drug</label>
-                        <div className="flex gap-2 items-end">
+                        <label className="text-xs font-bold text-[#736b64] block mb-2">Add Suspected Drug</label>
+                        <div className="flex flex-wrap gap-2 items-end">
                             <div className="flex-1">
-                                <label className="text-[10px] text-[#a8a099] block mb-1">Drug name</label>
+                                <label className="text-[10px] text-[#736b64] block mb-1">Drug name</label>
                                 <input type="text" placeholder="Name" className="w-full border p-1 rounded text-xs" value={currentDrug.name} onChange={e=>setCurrentDrug({...currentDrug, name: e.target.value})} />
                             </div>
                             <div className="flex-1">
-                                <label className="text-[10px] text-[#a8a099] block mb-1">Start date</label>
+                                <label className="text-[10px] text-[#736b64] block mb-1">Start date</label>
                                 <input type="date" className="w-full border p-1 rounded text-xs" value={currentDrug.startDate} onChange={e=>setCurrentDrug({...currentDrug, startDate: e.target.value})} />
                             </div>
                             <div className="flex-1">
-                                <label className="text-[10px] text-[#a8a099] block mb-1">Stop date</label>
+                                <label className="text-[10px] text-[#736b64] block mb-1">Stop date</label>
                                 <input type="date" placeholder="Stop" className="w-full border p-1 rounded text-xs" value={currentDrug.stopDate} onChange={e=>setCurrentDrug({...currentDrug, stopDate: e.target.value})} />
                             </div>
                             <button onClick={handleAddDrug} className="bg-white text-[#2a9d8f] border border-[#b2ddd7] rounded-[6px] px-3 py-1.5 text-xs font-[500] mb-[1px] hover:bg-[#e6f4f1]">+</button>
                         </div>
                     </div>
                     <div className="bg-white p-3 rounded-[8px] border border-[#cec8f6]">
-                        <label className="text-xs font-bold text-[#a8a099] block mb-2">Fever Onset (Time Specific)</label>
+                        <label className="text-xs font-bold text-[#736b64] block mb-2">Fever Onset (Time Specific)</label>
                         <div className="flex flex-col gap-2">
-                            <label className="text-[10px] text-[#a8a099]">Select Date & Time:</label>
+                            <label className="text-[10px] text-[#736b64]">Select Date & Time:</label>
                             <input type="datetime-local" className="w-full border p-1.5 rounded text-sm font-bold text-[#4a3ab8]" value={feverOnsetDate} onChange={e=>setFeverOnsetDate(e.target.value)} />
                         </div>
                     </div>
                 </div>
 
                 <div className="mt-2 bg-white p-3 rounded-[8px] border border-[#cec8f6]">
-                    <label className="text-xs font-bold text-[#a8a099] block mb-1">Add Clinical Log (Temp/Pulse)</label>
-                    <div className="grid grid-cols-5 gap-2">
+                    <label className="text-xs font-bold text-[#736b64] block mb-1">Add Clinical Log (Temp/Pulse)</label>
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
                         <input type="datetime-local" className="col-span-2 border p-1 rounded text-xs" value={currentLog.date} onChange={e=>setCurrentLog({...currentLog, date: e.target.value})} />
                         <input type="number" placeholder="Temp" step="0.1" className="border p-1 rounded text-xs" value={currentLog.temp} onChange={e=>setCurrentLog({...currentLog, temp: e.target.value})} />
                         <input type="number" placeholder="Pulse" className="border p-1 rounded text-xs" value={currentLog.pulse} onChange={e=>setCurrentLog({...currentLog, pulse: e.target.value})} />
@@ -662,14 +662,14 @@ const DrugFeverAssessment = ({ onAnalysisComplete, initialData, pharmacistNote: 
                 <div className="border border-[#ebe8e2] rounded-[8px] overflow-hidden h-full flex flex-col">
                     <div className="bg-[#faf9f7] px-3 py-2 border-b font-bold text-xs text-[#6b6360] flex justify-between items-center">
                         <span>Raw Data: Daily Logs</span>
-                        <span className="text-[10px] text-[#a8a099]">Add in Panel above</span>
+                        <span className="text-[10px] text-[#736b64]">Add in Panel above</span>
                     </div>
                     <div className="flex-1 max-h-40 overflow-y-auto">
                         <table className="w-full text-xs text-left">
                             <thead className="bg-white sticky top-0"><tr><th className="p-2">Date</th><th className="p-2">T/P</th><th className="p-2">Act</th></tr></thead>
                             <tbody className="divide-y">
                                 {dailyLogs.length === 0 ? (
-                                    <tr><td colSpan="3" className="p-4 text-center text-[#a8a099] italic">No logs added.</td></tr>
+                                    <tr><td colSpan="3" className="p-4 text-center text-[#736b64] italic">No logs added.</td></tr>
                                 ) : dailyLogs.map(l => (
                                     <tr key={l.id} className={l.temp>=38?'bg-red-50':''}>
                                         <td className="p-2">{new Date(l.date).toLocaleString()}</td>
@@ -685,18 +685,18 @@ const DrugFeverAssessment = ({ onAnalysisComplete, initialData, pharmacistNote: 
                 <div className="border border-[#ebe8e2] rounded-[8px] overflow-hidden h-full flex flex-col">
                     <div className="bg-[#faf9f7] px-3 py-2 border-b font-bold text-xs text-[#6b6360] flex justify-between items-center">
                         <span>Suspected Drugs List</span>
-                        <span className="text-[10px] text-[#a8a099]">Add in Panel above</span>
+                        <span className="text-[10px] text-[#736b64]">Add in Panel above</span>
                     </div>
                     <div className="flex-1 max-h-40 overflow-y-auto">
                         <table className="w-full text-xs text-left">
                             <thead className="bg-white sticky top-0"><tr><th className="p-2">Drug Name</th><th className="p-2">Start - Stop</th><th className="p-2 text-center">Act</th></tr></thead>
                             <tbody className="divide-y">
                                 {drugEntries.length === 0 ? (
-                                    <tr><td colSpan="3" className="p-4 text-center text-[#a8a099] italic">No drugs added.</td></tr>
+                                    <tr><td colSpan="3" className="p-4 text-center text-[#736b64] italic">No drugs added.</td></tr>
                                 ) : drugEntries.map(d => (
                                     <tr key={d.id}>
                                         <td className="p-2 font-bold text-[#2d2926]">{d.name}</td>
-                                        <td className="p-2 text-[#a8a099]">{d.startDate} → {d.stopDate || 'Ongoing'}</td>
+                                        <td className="p-2 text-[#736b64]">{d.startDate} → {d.stopDate || 'Ongoing'}</td>
                                         <td className="p-2 text-center">
                                             <button onClick={() => handleDeleteDrug(d.id)} className="text-red-400 hover:text-[#b83232] font-bold">×</button>
                                         </td>
@@ -737,7 +737,7 @@ const DrugFeverAssessment = ({ onAnalysisComplete, initialData, pharmacistNote: 
                 </div>
                 
                 {groupedDrugs.length === 0 ? (
-                    <div className="p-8 text-center border-2 border-dashed border-[#ebe8e2] rounded-[10px] text-[#a8a099]">
+                    <div className="p-8 text-center border-2 border-dashed border-[#ebe8e2] rounded-[10px] text-[#736b64]">
                         No drugs added yet. Please add suspected drugs above.
                     </div>
                 ) : (
@@ -751,7 +751,7 @@ const DrugFeverAssessment = ({ onAnalysisComplete, initialData, pharmacistNote: 
                                         className={`px-4 py-2 rounded-t-lg text-xs font-bold whitespace-nowrap border-t border-l border-r transition-all
                                             ${activeDrugKey === g.key 
                                                 ? 'bg-white border-indigo-200 text-[#4a3ab8] relative top-[1px] shadow-[0_1px_4px_rgba(0,0,0,0.05)] z-10' 
-                                                : 'bg-[#faf9f7] border-[#ebe8e2] text-[#a8a099] hover:bg-[#f4f2ee]'}`}
+                                                : 'bg-[#faf9f7] border-[#ebe8e2] text-[#736b64] hover:bg-[#f4f2ee]'}`}
                                     >
                                         {g.name}
                                     </button>
