@@ -69,7 +69,7 @@ const StepIndicator = ({ currentStep }) => {
     { n: 3, label: 'View timeline & score' },
   ];
   return (
-    <div className="flex items-center gap-0 mb-6 print:hidden">
+    <div className="flex flex-wrap gap-y-2 items-center gap-0 mb-6 print:hidden">
       {steps.map((s, i) => (
         <React.Fragment key={s.n}>
           <div className="flex items-center gap-2">
