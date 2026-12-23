@@ -14,7 +14,7 @@
 
 ## โครงสร้าง
 
-- `src/lib/scoring.js` สูตรคะแนนทั้งหมด ยกเว้น AGEP (อยู่ในหน้า AGEP) และ Drug fever (อยู่ในหน้า Drug fever)
+- `src/lib/scoring.js` สูตรคะแนนทั้งหมด ยกเว้นการรวมคะแนน AGEP และ Drug fever ที่อยู่ในหน้าของตัวเอง
 - `src/lib/scoring.test.js` test ของสูตร เพิ่มทุกครั้งที่แก้เกณฑ์
 - `src/components/` ตารางคะแนน Naranjo / Weissman ที่ใช้ร่วมกัน
 - `src/pages/` หน้าของแต่ละเครื่องมือ
@@ -28,4 +28,4 @@
 - AGEP: Optimized criteria, J Am Acad Dermatol. doi:10.1016/j.jaad.2025.12.036
 - Pancreatitis: Weissman et al., World J Gastroenterol 2020;26(22):2902
 - SAMS-CI: Rosenson et al., Cardiovasc Drugs Ther 2017;31:179-186. doi:10.1007/s10557-017-6723-4
-- Drug fever: ยังไม่ได้ระบุแหล่งอ้างอิงของเกณฑ์
+- Drug fever: นิยามจาก Someko et al., Ann Clin Epidemiol 2023;5(4):95-106 น้ำหนักคะแนนและจุดตัดเป็นเกณฑ์ภายใน ยังไม่ผ่านการ validate

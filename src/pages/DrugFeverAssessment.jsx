@@ -1,5 +1,6 @@
 // src/pages/DrugFeverAssessment.jsx
 import React, { useState, useEffect, useMemo } from 'react';
+import { drugFeverAuto } from '../lib/scoring';
 
 // --- IMPORT IMAGE ---
 // ⚠️ ตรวจสอบชื่อไฟล์ในโฟลเดอร์ src/assets ว่ามี 's' หรือไม่ แล้วแก้บรรทัดนี้ให้ตรงกัน
@@ -259,58 +260,11 @@ const SmartVisualTimeline = ({ groupedDrugs, logs, feverOnset }) => {
 // --- 4. DETAILED DRUG ASSESSMENT CARD ---
 const DrugAssessmentCard = ({ drugGroup, logs, feverDate, onChangeCriteria, onDelete }) => {
     
-    // Auto Calculation Logic
-    const isDrugActiveAt = (logDate) => {
-        const logTime = new Date(logDate).getTime();
-        return drugGroup.intervals.some(inv => {
-            const start = new Date(inv.start).getTime();
-            const stop = inv.stop ? new Date(inv.stop).getTime() : Infinity;
-            return logTime >= start && logTime <= stop;
-        });
-    };
+    const auto = drugFeverAuto(drugGroup.intervals, logs, feverDate);
+  const autoC1 = auto.c1, autoC2 = auto.c2, autoC4 = auto.c4;
+  const c4_auto_triggered = auto.c4 === -2 && drugGroup.manualC4 === undefined;
 
-    // C1
-    let autoC1 = -2;
-    const earliestStart = drugGroup.intervals.reduce((min, inv) => {
-        if(!inv.start) return min;
-        const d = new Date(inv.start);
-        return (!min || d < min) ? d : min;
-    }, null);
-    if (earliestStart && feverDate) {
-        const fDate = new Date(feverDate); const sDate = new Date(earliestStart);
-        fDate.setHours(0,0,0,0); sDate.setHours(0,0,0,0);
-        const lag = Math.ceil((fDate - sDate) / 86400000);
-        if (lag >= 0) autoC1 = 1;
-    }
-
-    // C2
-    let autoC2 = 0; 
-    for (const inv of drugGroup.intervals) {
-        if (inv.stop) {
-            const stopTime = new Date(inv.stop).getTime();
-            const validLogs = logs.filter(l => {
-                const h = (new Date(l.date).getTime() - stopTime) / 3600000;
-                return h > 0 && h <= 96;
-            });
-            if (validLogs.length > 0) {
-                if (validLogs.some(l => parseFloat(l.temp) < 37.5)) { autoC2 = 2; break; }
-                else if (validLogs.every(l => parseFloat(l.temp) >= 37.5)) { autoC2 = -2; }
-            }
-        }
-    }
-
-    // C4
-    let autoC4 = 0;
-    let c4_auto_triggered = false;
-    const feverTime = feverDate ? new Date(feverDate).getTime() : 0;
-    const toleratedLogs = logs.filter(l => 
-        new Date(l.date).getTime() >= feverTime && 
-        isDrugActiveAt(l.date) && 
-        parseFloat(l.temp) < 37.5
-    );
-    if (toleratedLogs.length > 0) { autoC4 = -2; c4_auto_triggered = true; }
-
-    const c1 = drugGroup.manualC1 !== undefined ? drugGroup.manualC1 : autoC1;
+  const c1 = drugGroup.manualC1 !== undefined ? drugGroup.manualC1 : autoC1;
     const c2 = drugGroup.manualC2 !== undefined ? drugGroup.manualC2 : autoC2;
     const c3 = drugGroup.manualC3 || 0;
     const c4 = drugGroup.manualC4 !== undefined ? drugGroup.manualC4 : autoC4;
@@ -375,7 +329,7 @@ const DrugAssessmentCard = ({ drugGroup, logs, feverDate, onChangeCriteria, onDe
                             <span className="text-sm font-bold text-[#2d2926]">Dechallenge</span>
                             <span className={`text-sm font-bold ${c2 > 0 ? 'text-green-600 print:text-black' : c2 < 0 ? 'text-[#b83232] print:text-black' : 'text-[#736b64] print:text-black'}`}>{c2 > 0 ? '+2' : c2 < 0 ? '-2' : '0'}</span>
                         </div>
-                        <p className="text-sm text-[#6b6360] mb-2 print:text-black">ไข้ลดลงภายใน 96 ชม. หลังหยุดยา?</p>
+                        <p className="text-sm text-[#6b6360] mb-2 print:text-black">ไข้ลงภายใน 96 ชม. หลังหยุดยา และไม่กลับมาใน 72 ชม.?</p>
                         <div className="flex gap-4 print:hidden">
                             <label className="flex items-center gap-2 cursor-pointer hover:bg-white p-1 rounded"><input type="radio" checked={c2 === 2} onChange={() => handleManualChange('manualC2', 2)} className="accent-green-600 w-4 h-4" /><span className="text-sm">Yes (+2)</span></label>
                             <label className="flex items-center gap-2 cursor-pointer hover:bg-white p-1 rounded"><input type="radio" checked={c2 === -2} onChange={() => handleManualChange('manualC2', -2)} className="accent-red-500 w-4 h-4" /><span className="text-sm">No (-2)</span></label>
@@ -408,7 +362,7 @@ const DrugAssessmentCard = ({ drugGroup, logs, feverDate, onChangeCriteria, onDe
                             <span className="text-sm font-bold text-[#2d2926]">Rechallenge {c4_auto_triggered && <span className="text-xs text-[#e07060] font-normal ml-2">(Auto: Negative due to tolerance)</span>}</span>
                             <span className={`text-sm font-bold ${c4 > 0 ? 'text-green-600 print:text-black' : c4 < 0 ? 'text-[#b83232] print:text-black' : 'text-[#736b64] print:text-black'}`}>{c4 > 0 ? `+${c4}` : c4}</span>
                         </div>
-                        <p className="text-sm text-[#6b6360] mb-2 print:text-black">ได้รับยาซ้ำแล้วไข้กลับมา (Positive) หรือ ใช้ยาต่อแล้วไข้ลง (Negative)?</p>
+                        <p className="text-sm text-[#6b6360] mb-2 print:text-black">ได้รับยาซ้ำแล้วไข้กลับมา (Positive) หรือ ใช้ยาต่อแล้วไม่มีไข้ต่อเนื่อง ≥72 ชม. (Negative)?</p>
                         <div className="flex gap-4 print:hidden">
                             <label className="flex items-center gap-2 cursor-pointer hover:bg-white p-1 rounded"><input type="radio" checked={c4 === 2} onChange={() => handleManualChange('manualC4', 2)} className="accent-green-600 w-4 h-4" /><span className="text-sm">Positive (+2)</span></label>
                             <label className="flex items-center gap-2 cursor-pointer hover:bg-white p-1 rounded"><input type="radio" checked={c4 === -2} onChange={() => handleManualChange('manualC4', -2)} className="accent-red-500 w-4 h-4" /><span className="text-sm">Negative (-2)</span></label>
@@ -515,52 +469,7 @@ const DrugFeverAssessment = ({ onAnalysisComplete, initialData, pharmacistNote: 
 
     // --- PARENT SCORING LOGIC ---
     const calculateScoreForGroup = (group) => {
-        const isDrugActiveAt = (logDate) => {
-            const logTime = new Date(logDate).getTime();
-            return group.intervals.some(inv => {
-                const start = new Date(inv.start).getTime();
-                const stop = inv.stop ? new Date(inv.stop).getTime() : Infinity;
-                return logTime >= start && logTime <= stop;
-            });
-        };
-
-        let autoC1 = -2;
-        const earliestStart = group.intervals.reduce((min, inv) => {
-            if(!inv.start) return min;
-            const d = new Date(inv.start);
-            return (!min || d < min) ? d : min;
-        }, null);
-        if (earliestStart && feverOnsetDate) {
-            const fDate = new Date(feverOnsetDate); const sDate = new Date(earliestStart);
-            fDate.setHours(0,0,0,0); sDate.setHours(0,0,0,0);
-            const lag = Math.ceil((fDate - sDate) / 86400000);
-            if (lag >= 0) autoC1 = 1;
-        }
-
-        let autoC2 = 0; 
-        for (const inv of group.intervals) {
-            if (inv.stop) {
-                const stopTime = new Date(inv.stop).getTime();
-                const validLogs = dailyLogs.filter(l => {
-                    const h = (new Date(l.date).getTime() - stopTime) / 3600000;
-                    return h > 0 && h <= 96;
-                });
-                if (validLogs.length > 0) {
-                    if (validLogs.some(l => parseFloat(l.temp) < 37.5)) { autoC2 = 2; break; }
-                    else if (validLogs.every(l => parseFloat(l.temp) >= 37.5)) { autoC2 = -2; }
-                }
-            }
-        }
-
-        let autoC4 = 0;
-        const feverTime = feverOnsetDate ? new Date(feverOnsetDate).getTime() : 0;
-        const toleratedLogs = dailyLogs.filter(l => 
-            new Date(l.date).getTime() >= feverTime && 
-            isDrugActiveAt(l.date) && 
-            parseFloat(l.temp) < 37.5
-        );
-        if (toleratedLogs.length > 0) { autoC4 = -2; }
-
+    const { c1: autoC1, c2: autoC2, c4: autoC4 } = drugFeverAuto(group.intervals, dailyLogs, feverOnsetDate);
         const c1 = group.manualC1 !== undefined ? group.manualC1 : autoC1;
         const c2 = group.manualC2 !== undefined ? group.manualC2 : autoC2;
         const c3 = group.manualC3 || 0;
@@ -736,6 +645,10 @@ const DrugFeverAssessment = ({ onAnalysisComplete, initialData, pharmacistNote: 
                     </button>
                 </div>
                 
+                <p className="text-sm text-[#7a5500] bg-[#fef6e4] border border-[#f0d98a] rounded-[7px] px-3 py-2 mb-4">
+                    คะแนนนี้เป็นเกณฑ์ภายใน ยังไม่ผ่านการ validate ใช้นิยามจาก Someko et al. 2023 (Ann Clin Epidemiol 5(4):95-106)
+                    ไม่มีอาการหรือผล lab ใดที่ยืนยันหรือตัด drug fever ออกได้เพียงอย่างเดียว
+                </p>
                 {groupedDrugs.length === 0 ? (
                     <div className="p-8 text-center border-2 border-dashed border-[#ebe8e2] rounded-[10px] text-[#736b64]">
                         No drugs added yet. Please add suspected drugs above.

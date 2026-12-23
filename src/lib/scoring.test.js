@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest';
 import {
-  aldenContinuedWithoutHarm, aldenPresence, aldenTime, applyAuto, classifyLiver, dayDiff, dipAuto, interpretAlden, interpretDip,
+  aldenContinuedWithoutHarm, aldenPresence, aldenTime, applyAuto, classifyLiver, dayDiff, dipAuto, drugFeverAuto, interpretAlden, interpretDip,
   interpretNaranjo, interpretRucam, interpretSams, mergeCourses, naranjoFromLabs, naranjoFromLogs, regiscar,
   rucamConcomitant, rucamCourse, rucamRechallenge, rucamTime, setManual, sumScores,
 } from './scoring';
@@ -143,4 +143,24 @@ describe('DIP / SAMS / ทั่วไป', () => {
     expect(mergeCourses([{ startDate: day(0), stopDate: day(5) }, { startDate: day(8), stopDate: '' }])).toHaveLength(2);
   });
   test('dayDiff รับ datetime-local ได้', () => expect(dayDiff('2026-01-01', '2026-01-03T23:30')).toBe(2));
+});
+
+describe('Drug fever', () => {
+  const T = (n, h, temp) => ({ date: `${day(n)}T${String(h).padStart(2, '0')}:00`, temp: String(temp) });
+  const stopped = [{ start: day(0), stop: day(10) }], onset = `${day(8)}T08:00`;
+  it.each([
+    ['ไข้ลงและไม่กลับมา', [T(11, 8, 38.5), T(12, 8, 37), T(13, 8, 36.8)], 2],
+    ['ไข้ลงแล้วกลับมาใน 72 ชม.', [T(11, 8, 37), T(12, 8, 38.5), T(13, 8, 38.6)], -2],
+    ['มีค่าไข้แค่วันแรกหลังหยุด ยังสรุปไม่ได้', [T(11, 8, 38.5)], 0],
+    ['ยังมีไข้วันที่ 3', [T(13, 8, 38.5)], -2],
+    ['ไข้ลงช้ากว่า 96 ชม.', [T(13, 8, 38.5), T(16, 8, 37)], -2],
+    ['ไม่มีข้อมูลหลังหยุดยา', [], 0],
+  ])('dechallenge: %s', (_, logs, e) => expect(drugFeverAuto(stopped, logs, onset).c2).toBe(e));
+  const going = [{ start: day(0), stop: '' }];
+  it.each([
+    ['ค่าปกติครั้งเดียว', [T(9, 8, 37)], 0],
+    ['ไข้ขึ้นลง', [T(9, 8, 37), T(10, 8, 38.5), T(13, 8, 37)], 0],
+    ['ไม่มีไข้ต่อเนื่อง 72 ชม.', [T(9, 8, 38.5), T(10, 8, 37), T(13, 8, 36.9)], -2],
+  ])('ใช้ยาต่อ: %s', (_, logs, e) => expect(drugFeverAuto(going, logs, onset).c4).toBe(e));
+  test('เริ่มยาหลังมีไข้', () => expect(drugFeverAuto([{ start: day(9) }], [], onset).c1).toBe(-2));
 });

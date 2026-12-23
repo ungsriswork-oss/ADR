@@ -5,6 +5,8 @@
 //  RUCAM    Danan & Teschke 2016, Int J Mol Sci 17(1):14   doi:10.3390/ijms17010014 (Table 2, 3)
 //  ALDEN    Sassolas 2010, Clin Pharmacol Ther             doi:10.1038/clpt.2009.252
 //  RegiSCAR Kardaun 2007, Br J Dermatol                    doi:10.1111/j.1365-2133.2006.07704.x
+//  Drug fever  นิยามจาก Someko 2023, Ann Clin Epidemiol 5(4):95-106 (narrative review ไม่มีระบบคะแนน)
+//              น้ำหนักคะแนนและจุดตัดเป็นเกณฑ์ภายใน ยังไม่ผ่านการ validate
 //  DIP      Weissman 2020, World J Gastroenterol 26(22):2902
 
 export const SCORING_VERSION = 2;
@@ -296,3 +298,37 @@ export const interpretDip = (t) => (t > 9 ? 'Highly Probable' : t >= 6 ? 'Probab
 
 /* ───────────── SAMS-CI ───────────── */
 export const interpretSams = (t) => (t >= 9 ? 'Probable (9-11)' : t >= 7 ? 'Possible (7-8)' : 'Unlikely (< 7)');
+
+/* ───────────── Drug fever (เกณฑ์ภายใน) ───────────── */
+export const FEVER_CUTOFF = 37.5;
+const HOURS_72 = 72 * 3600000;
+/**
+ * c1 ไข้เกิดหลังเริ่มยา, c2 dechallenge, c4 ใช้ยาต่อแล้วไข้หายจริง
+ * intervals = [{start, stop}], logs = [{date: datetime-local, temp}]
+ */
+export const drugFeverAuto = (intervals, logs, onset) => {
+  const iv = intervals.filter((i) => i.start).sort((a, b) => a.start.localeCompare(b.start));
+  const L = logs.filter((l) => l.date && num(l.temp) !== null)
+    .map((l) => ({ day: l.date.slice(0, 10), t: new Date(l.date).getTime(), hot: num(l.temp) >= FEVER_CUTOFF })).sort((a, b) => a.t - b.t);
+  const c1 = onset && iv.length && iv[0].start <= onset.slice(0, 10) ? 1 : -2;
+
+  // c2: ไข้ลงภายใน 96 ชม. และไม่กลับมาใน 72 ชม. = +2, ยังมีไข้ตั้งแต่ 72 ชม. = −2, ข้อมูลไม่พอ = 0
+  let c2 = 0;
+  iv.forEach((i, n) => {
+    if (!i.stop || c2 === 2) return;
+    const next = iv[n + 1]?.start || '9999';
+    const post = L.filter((l) => l.day > i.stop && l.day < next);
+    const win = post.filter((l) => dayDiff(i.stop, l.day) <= 4);
+    const cleared = win.some((a) => !a.hot && !post.some((b) => b.hot && b.t > a.t && b.t - a.t <= HOURS_72));
+    if (cleared) c2 = 2; else if (win.some((l) => l.hot && dayDiff(i.stop, l.day) >= 3)) c2 = -2;
+  });
+
+  // c4: ต้องไม่มีไข้ต่อเนื่อง ≥72 ชม. ขณะยังได้ยา ค่าปกติครั้งเดียวไม่พอ (ไข้ขึ้นลงหรือได้ยาลดไข้)
+  const on = onset ? new Date(onset).getTime() : null;
+  const tolerated = on !== null && iv.some((i) => {
+    const d = L.filter((l) => l.t >= on && l.day >= i.start && (!i.stop || l.day < i.stop));
+    const tail = d.slice(d.findLastIndex((l) => l.hot) + 1);
+    return tail.length > 1 && tail.at(-1).t - tail[0].t >= HOURS_72;
+  });
+  return { c1, c2, c4: tolerated ? -2 : 0 };
+};
