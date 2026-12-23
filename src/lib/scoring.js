@@ -148,10 +148,21 @@ export const interpretRucam = (total, excluded) =>
   excluded || total <= 0 ? 'Excluded' : total >= 9 ? 'Highly Probable' : total >= 6 ? 'Probable' : total >= 3 ? 'Possible' : 'Unlikely';
 
 /* ───────────── ALDEN ───────────── */
-export const aldenTime = (startDate, index) => {
+/** prevSame = เคยเป็น SJS/TEN จากยานี้มาก่อน: 1-4 วัน = +3, 5-56 วัน = +1 */
+export const aldenTime = (startDate, index, prevSame = false) => {
   if (!startDate || !index) return -3;
   const d = dayDiff(startDate, index);
-  return d <= 0 ? -3 : d <= 4 ? 1 : d <= 28 ? 3 : d <= 56 ? 2 : -1;
+  if (d <= 0) return -3;
+  if (d > 56) return -1;
+  if (prevSame) return d <= 4 ? 3 : 1;
+  return d <= 4 ? 1 : d <= 28 ? 3 : 2;
+};
+/** ข้อ 6: จัดอันดับตามคะแนนข้อ 1-5 ถ้ามียา >3 ให้หัก 1 จากยาอื่นทุกตัวที่คะแนนต่ำกว่าอันดับหนึ่ง */
+export const aldenOtherCause = (scores) => {
+  const mid = (x) => x.time + x.presence + x.prechallenge + x.dechallenge + x.notoriety;
+  const top = Math.max(...Object.values(scores).map(mid));
+  return Object.fromEntries(Object.entries(scores).map(([id, x]) =>
+    [id, applyAuto(x, { otherCause: top > 3 && mid(x) < top ? -1 : 0 })]));
 };
 /** halfLifeH = ค่าครึ่งชีวิต (ชม.) ถ้าไม่ใส่และหยุดยาเกิน 5 วัน ให้ −1 ไว้ก่อนและต้องตรวจเอง */
 export const aldenPresence = (stopDate, index, halfLifeH) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest';
 import {
-  aldenContinuedWithoutHarm, aldenPresence, aldenTime, applyAuto, classifyLiver, dayDiff, dipAuto, drugFeverAuto, interpretAlden, interpretDip,
+  aldenContinuedWithoutHarm, aldenOtherCause, aldenPresence, aldenTime, applyAuto, classifyLiver, dayDiff, dipAuto, drugFeverAuto, interpretAlden, interpretDip,
   interpretNaranjo, interpretRucam, interpretSams, mergeCourses, naranjoFromLabs, naranjoFromLogs, regiscar,
   rucamConcomitant, rucamCourse, rucamRechallenge, rucamTime, setManual, sumScores,
 } from './scoring';
@@ -54,6 +54,14 @@ describe('RUCAM', () => {
 describe('ALDEN', () => {
   it.each([[-1, -3], [0, -3], [1, 1], [4, 1], [5, 3], [28, 3], [29, 2], [56, 2], [57, -1]])('%i วัน = %i', (d, e) =>
     expect(aldenTime(day(10), day(10 + d))).toBe(e));
+  it.each([[2, 3], [10, 1], [56, 1], [57, -1], [0, -3]])('เคยแพ้ยาเดิม %i วัน = %i', (d, e) => expect(aldenTime(day(10), day(10 + d), true)).toBe(e));
+  test('ข้อ 6 หักทุกตัวยกเว้นอันดับหนึ่ง', () => {
+    const m = (time, notoriety) => ({ time, presence: 0, prechallenge: 0, dechallenge: 0, notoriety });
+    const o = (s) => Object.values(aldenOtherCause(s)).map((x) => x.otherCause);
+    expect(o({ a: m(3, 3), b: m(2, 3), c: m(1, -1) })).toEqual([0, -1, -1]);
+    expect(o({ a: m(3, 0), b: m(1, 0) })).toEqual([0, 0]); // สูงสุด 3 ไม่เกิน 3
+    expect(o({ a: m(3, 3), b: m(3, 3) })).toEqual([0, 0]);
+  });
   test('presence ใช้ 5 t½', () => {
     expect(aldenPresence(day(0), day(10), 1).score).toBe(-3);       // t½ 1 ชม. หยุด 10 วัน
     expect(aldenPresence(day(0), day(10), 60).score).toBe(0);       // 5×60 = 300 ชม. > 240

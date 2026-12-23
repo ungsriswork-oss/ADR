@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { aldenContinuedWithoutHarm, aldenPresence, aldenTime, applyAuto, interpretAlden, setManual, sumScores } from '../lib/scoring';
+import { aldenContinuedWithoutHarm, aldenOtherCause, aldenPresence, aldenTime, applyAuto, interpretAlden, setManual, sumScores } from '../lib/scoring';
 // --- 1. CONFIGURATION ---
 const aldenCriteria = {
   time: [
@@ -239,7 +239,7 @@ const AldenCard = ({
             />
             <AldenRow
               label="6. Other Cause"
-              subLabel="If other drug > 3"
+              subLabel="หัก 1 เมื่อมียาอื่นคะแนนสูงกว่าและ >3"
               value={score.otherCause}
               isManual={!!score._manual?.otherCause}
               onChange={(e) =>
@@ -377,7 +377,7 @@ const SjsAssessment = (props) => {
       const iv = lastIntervalBefore(g.intervals, indexDate);
       const n = g.id;
       newScores[n] = applyAuto(aldenScores[n], {
-        time: aldenTime(iv?.startDate, indexDate),
+        time: aldenTime(iv?.startDate, indexDate, aldenScores[n]?.prechallenge === 4),
         presence: iv ? aldenPresence(iv.stopDate, indexDate, g.halfLife).score : 0,
         prechallenge: 0,
         dechallenge: aldenContinuedWithoutHarm(g.intervals, indexDate, symptomLogs) ? -2 : 0,
@@ -385,17 +385,9 @@ const SjsAssessment = (props) => {
         otherCause: 0,
       });
     });
-    publish(applyOtherCause(newScores));
+    publish(aldenOtherCause(newScores));
     setShowResults(true);
     if (groupedDrugs.length > 0) setActiveTab(groupedDrugs[0].id);
-  };
-
-  // ข้อ 6: ถ้ามียาที่คะแนนข้อ 1-5 รวม >3 ให้หัก 1 จากยาอื่น
-  const applyOtherCause = (scores) => {
-    const mid = (s) => s.time + s.presence + s.prechallenge + s.dechallenge + s.notoriety;
-    const strong = Object.keys(scores).filter((id) => mid(scores[id]) > 3);
-    return Object.fromEntries(Object.entries(scores).map(([id, s]) =>
-      [id, applyAuto(s, { otherCause: strong.length > 0 && !strong.includes(id) ? -1 : 0 })]));
   };
 
   const publish = (scores) => {
@@ -425,8 +417,14 @@ const SjsAssessment = (props) => {
   }, [props.isSavedCase, drugList, indexDate]);
 
   // --- HANDLERS ---
-  const handleScoreChange = (drugId, criteria, val) =>
-    publish(applyOtherCause({ ...aldenScores, [drugId]: setManual(aldenScores[drugId], criteria, val) }));
+  const handleScoreChange = (drugId, criteria, val) => {
+    let next = setManual(aldenScores[drugId], criteria, val);
+    if (criteria === 'prechallenge') { // ประวัติ SJS/TEN จากยาเดิมเปลี่ยนเกณฑ์ time lag
+      const iv = lastIntervalBefore(groupedDrugs.find((g) => g.id === drugId).intervals, indexDate);
+      next = applyAuto(next, { time: aldenTime(iv?.startDate, indexDate, next.prechallenge === 4) });
+    }
+    publish(aldenOtherCause({ ...aldenScores, [drugId]: next }));
+  };
 
   const handleAddDrug = () => {
     if (!currentDrug.name || !currentDrug.startDate)
